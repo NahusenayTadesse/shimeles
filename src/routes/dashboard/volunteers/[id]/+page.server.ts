@@ -15,6 +15,7 @@ import {
 import { requirePermission } from '$lib/server/permissions';
 import {
 	ensureInvite,
+	getInvite,
 	inviteUrl,
 	regenerateInviteToken,
 	saveInviteSettings,
@@ -80,8 +81,17 @@ async function guard(
 export const load: PageServerLoad = async (event) => {
 	const { access, id, application } = await guard(event, 'volunteers.read');
 
+	/*
+	 * The link is a write path into this volunteer's file, so only somebody who
+	 * may write to it is given one. Creating it on view is deliberate for a
+	 * coordinator (see `ensureInvite`); for `volunteers.read` alone it handed a
+	 * read-only account a URL that edits the file, and minted a live link for
+	 * every volunteer anyone had merely looked at.
+	 */
+	const canWrite = access.permissions.has('volunteers.write');
+
 	const [invite, interests, skills, availability] = await Promise.all([
-		ensureInvite(id, access.userId),
+		canWrite ? ensureInvite(id, access.userId) : getInvite(id),
 		db
 			.select({ name: pillars.name })
 			.from(volunteerInterests)
@@ -114,12 +124,13 @@ export const load: PageServerLoad = async (event) => {
 		interests: interests.map((row) => row.name),
 		skills: skills.map((row) => row.name),
 		availability: availability.map((row) => row.label),
+		canWrite,
 		invite: {
-			isActive: invite.isActive,
-			hiddenParts: invite.hiddenParts ?? [],
-			sentAt: invite.sentAt,
-			completedAt: invite.completedAt,
-			url: inviteUrl(invite.token)
+			isActive: invite?.isActive ?? false,
+			hiddenParts: invite?.hiddenParts ?? [],
+			sentAt: invite?.sentAt ?? null,
+			completedAt: invite?.completedAt ?? null,
+			url: canWrite && invite ? inviteUrl(invite.token) : null
 		}
 	};
 };

@@ -53,6 +53,7 @@
 	const totalCount = VOLUNTEER_FORM_SECTIONS.flatMap((section) => section.parts).length;
 
 	const copyLink = async () => {
+		if (!data.invite.url) return;
 		await navigator.clipboard.writeText(data.invite.url);
 		toast.success('Link copied');
 	};
@@ -242,32 +243,39 @@
 					Switching this takes effect when you save the form.
 				</p>
 
-				<div class="mt-4 flex flex-col gap-2">
-					<Input value={data.invite.url} readonly class="font-mono text-xs" />
-					<Button type="button" variant="outline" onclick={copyLink}>
-						<Copy class="size-4" /> Copy the link
-					</Button>
-				</div>
-
-				<div class="mt-4 flex flex-col gap-2">
-					<form method="post" action="?/send" use:enhance>
-						<Button type="submit" class="w-full" disabled={!data.application.email || !isActive}>
-							<Send class="size-4" />
-							Email it to them
+				{#if !data.canWrite}
+					<p class="mt-4 text-sm text-muted-foreground">
+						The link writes to this volunteer's file, so it is shown only to staff who can edit
+						volunteers.
+					</p>
+				{:else}
+					<div class="mt-4 flex flex-col gap-2">
+						<Input value={data.invite.url ?? ''} readonly class="font-mono text-xs" />
+						<Button type="button" variant="outline" onclick={copyLink}>
+							<Copy class="size-4" /> Copy the link
 						</Button>
-					</form>
+					</div>
 
-					{#if data.application.email}
-						<p class="flex items-center gap-1.5 text-xs text-muted-foreground">
-							<Mail class="size-3" />
-							{data.application.email}
-						</p>
-					{:else}
-						<p class="text-xs text-muted-foreground">
-							No email address on this application. Copy the link and send it another way.
-						</p>
-					{/if}
-				</div>
+					<div class="mt-4 flex flex-col gap-2">
+						<form method="post" action="?/send" use:enhance>
+							<Button type="submit" class="w-full" disabled={!data.application.email || !isActive}>
+								<Send class="size-4" />
+								Email it to them
+							</Button>
+						</form>
+
+						{#if data.application.email}
+							<p class="flex items-center gap-1.5 text-xs text-muted-foreground">
+								<Mail class="size-3" />
+								{data.application.email}
+							</p>
+						{:else}
+							<p class="text-xs text-muted-foreground">
+								No email address on this application. Copy the link and send it another way.
+							</p>
+						{/if}
+					</div>
+				{/if}
 			</Card.Root>
 
 			<Card.Root class="p-6">

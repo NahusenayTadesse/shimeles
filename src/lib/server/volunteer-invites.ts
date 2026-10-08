@@ -65,6 +65,10 @@ export async function ensureInvite(applicationId: number, userId: string | null)
 	const existing = await getInvite(applicationId);
 	if (existing) return existing;
 
+	// Two first views at once — a hover preload and the click — both find
+	// nothing above, and the second insert used to hit the unique index on
+	// `volunteer_application_id` as a 500. Whichever lands first wins; the
+	// other reads it back.
 	const [created] = await db
 		.insert(volunteerInvites)
 		.values({
@@ -72,9 +76,14 @@ export async function ensureInvite(applicationId: number, userId: string | null)
 			token: newToken(),
 			createdBy: userId
 		})
+		.onConflictDoNothing({ target: volunteerInvites.volunteerApplicationId })
 		.returning();
 
-	return created;
+	if (created) return created;
+
+	const winner = await getInvite(applicationId);
+	if (!winner) throw new Error(`Could not create an invite for application ${applicationId}`);
+	return winner;
 }
 
 /** Which parts of the form this volunteer will be asked, and whether the link works. */
