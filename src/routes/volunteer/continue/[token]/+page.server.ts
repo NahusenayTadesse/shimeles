@@ -13,6 +13,7 @@ import {
 import { getVolunteerCatalog, updateVolunteerDetails } from '$lib/server/volunteers';
 import { findActiveInvite, markInviteCompleted } from '$lib/server/volunteer-invites';
 import { visibleFieldKeys } from '$lib/volunteer-form-parts';
+import { audit } from '$lib/server/audit';
 import { detailsSchemaFor } from '../../schema';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -94,6 +95,17 @@ export const load: PageServerLoad = async (event) => {
 	);
 
 	if (!application) throw error(404, 'Not found');
+
+	// Audited like a staff read (§3.11), and marked as coming through the
+	// link: nobody is signed in here, so a run of these from an address the
+	// volunteer would not use is what a forwarded link looks like.
+	audit({
+		event,
+		action: 'viewed',
+		entityType: 'volunteer_application',
+		entityId: invite.applicationId,
+		metadata: { via: 'invite', inviteId: invite.inviteId }
+	});
 
 	// Whatever is already on the file comes back prefilled, so somebody
 	// reopening the link is correcting their answers rather than retyping them.

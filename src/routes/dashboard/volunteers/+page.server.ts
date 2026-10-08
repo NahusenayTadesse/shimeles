@@ -587,10 +587,19 @@ export const actions: Actions = {
 			});
 		}
 
-		const pillarId = Number(formData.get('pillarId'));
+		// No programme is a real answer ("No programme" is a state the sheet
+		// draws), and the sheet posts it as `""`. `Number('')` is 0, which passed
+		// `Number.isFinite`, reached the insert as `pillar_id = 0` and failed the
+		// foreign key — a 500 on the default path.
+		const rawPillar = String(formData.get('pillarId') ?? '').trim();
+		const pillarId = rawPillar ? Number(rawPillar) : null;
+		if (pillarId !== null && !(Number.isInteger(pillarId) && pillarId > 0)) {
+			return fail(400, { error: 'Unknown programme.' });
+		}
+
 		await db.insert(volunteerPlacements).values({
 			volunteerApplicationId: id,
-			pillarId: Number.isFinite(pillarId) ? pillarId : null,
+			pillarId,
 			roleDescription: String(formData.get('roleDescription') ?? '').trim() || null,
 			startedAt: String(formData.get('startedAt') ?? '') || null,
 			createdBy: access.userId,
@@ -618,6 +627,17 @@ export const actions: Actions = {
 			.update(volunteerApplications)
 			.set({ isRead: read, updatedAt: new Date() })
 			.where(inArray(volunteerApplications.id, ids));
+
+		// A write to `volunteer_applications` like any other (§3.11).
+		for (const id of ids) {
+			audit({
+				event,
+				action: 'updated',
+				entityType: 'volunteer_application',
+				entityId: id,
+				metadata: { isRead: read }
+			});
+		}
 
 		return { ok: true, message: read ? 'Marked as read.' : 'Marked as unread.' };
 	},
@@ -660,14 +680,18 @@ export const actions: Actions = {
 					.where(eq(volunteerApplications.id, id))
 					.limit(1);
 
-				skipped.push(row?.reference ?? String(id));
+				// The gate's own reason, per volunteer. It is not always the
+				// checklist — an unverified licence is refused too — and a summary
+				// that said "safeguarding incomplete" for both sent the coordinator
+				// to the wrong column.
+				skipped.push(`${row?.reference ?? String(id)} (${err.body.message})`);
 			}
 		}
 
 		return {
 			ok: true,
 			message: skipped.length
-				? `${moved} moved. ${skipped.length} skipped — safeguarding incomplete: ${skipped.join(', ')}.`
+				? `${moved} moved. ${skipped.length} not moved: ${skipped.join('; ')}`
 				: `${moved} moved.`,
 			skipped
 		};

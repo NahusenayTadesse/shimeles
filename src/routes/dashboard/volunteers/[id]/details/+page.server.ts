@@ -12,6 +12,7 @@ import {
 } from '$lib/server/db/schema';
 import { requirePermission } from '$lib/server/permissions';
 import { getVolunteerCatalog, updateVolunteerDetails } from '$lib/server/volunteers';
+import { audit } from '$lib/server/audit';
 import { adminDetailsSchema } from '../../../../volunteer/schema';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -125,6 +126,16 @@ export const load: PageServerLoad = async (event) => {
 			priorConvictionDetail: application.priorConvictionDetail ?? ''
 		},
 		errors: false
+	});
+
+	// The whole file — date of birth, the conviction answer, the referees —
+	// so a read like any other on `volunteer_applications` (§3.11).
+	audit({
+		event,
+		action: 'viewed',
+		entityType: 'volunteer_application',
+		entityId: id,
+		metadata: { reference: application.referenceNumber, screen: 'details' }
 	});
 
 	return {
