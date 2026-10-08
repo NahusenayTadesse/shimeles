@@ -1,5 +1,385 @@
 # Bug report
 
+Two passes. The **second pass** (2026-10-08, below) covers the code added since
+the first: the volunteer completion link and details screen, the volunteer
+table's row and bulk actions, transfer-receipt uploads, account management,
+backup, search, rate limiting and the status-notification paths. **All of it is
+fixed except S5**, which is left open by decision (see its entry). The **first
+pass** further down is kept as it was; everything in it was fixed.
+
+---
+
+# Second pass — fixed, except S5
+
+Ordered by severity. Each entry gives the symptom, the mechanism, how it was
+confirmed, the fix that was suggested, and a `Fixed` note saying what actually
+changed and how that was checked. "Verified" means it was reproduced against a
+running instance or the real database layer, always on a **copy** of
+`local.db` in a scratch directory with SMTP disabled. "From the code" means it
+was found by reading and was not reproduced.
+
+## S1. An anonymous upload can run script on the dashboard's origin
+
+**Severity: critical.** Stored XSS from a public, unauthenticated form, fired by
+the staff who open it.
+
+`saveUploadedFile` (`src/lib/server/upload.ts:99`) checks the file's
+_extension_ against an allowlist but stores `file.type` as given by the
+browser. `/files/[name]` serves that stored type back as `Content-Type`, and
+decides inline vs. download with `inlineSafe`
+(`src/routes/files/[name=filename]/+server.ts:343`):
+
+```ts
+mimeType.startsWith('image/') && mimeType !== 'image/svg+xml';
+```
+
+That is an exact-string comparison. A part posted with
+`Content-Type: image/svg+xml; charset=utf-8` arrives in `File.type` as exactly
+that (Node normalises the case but keeps the parameter), passes `startsWith`,
+fails the `!==`, and is served **inline as SVG**. An SVG document opened
+directly runs its `<script>` in the page's origin, and `nosniff` does not help
+because the declared type is already the dangerous one.
+
+Every public upload path reaches this: the donor transfer receipt
+(`/donate?/uploadReceipt`, which needs only a guessable sequential reference),
+`/apply` documents and in-kind photos. The receipt path is the sharpest,
+because `notifyDonationReceipt` emails finance a prompt to go and open it.
+Script running there has the staff member's session for same-origin requests,
+and `handleCsrf` passes them, since the `Origin` is the app's own. That means
+it can create accounts, export, read case files.
+
+**Verified.** Uploaded `r.png` containing an SVG with a `<script>` as a receipt
+against `SAF-DON-2026-9001` with part type `image/svg+xml; charset=utf-8`: the
+action returned `receiptUploaded`. Fetching it as a super admin returned `200`,
+`content-type: image/svg+xml; charset=utf-8`,
+`content-disposition: inline; filename="r.png"`, body intact. Headers checked
+with curl; the script was not executed in a browser.
+
+**Fix.** Do not trust the client's type. Derive the stored MIME from the
+(already allowlisted) extension, and keep `.svg` off the list. In `inlineSafe`,
+compare the essence (`mimeType.split(';')[0].trim().toLowerCase()`) against an
+allowlist (`application/pdf`, `image/jpeg|png|webp|avif|heic`) instead of
+blocklisting one string. Belt and braces: add
+`Content-Security-Policy: default-src 'none'; sandbox` to every `/files`
+response. Existing `files` rows with a parameterised `image/svg+xml` type need
+correcting in a migration.
+
+**Fixed.** `saveUploadedFile` now stores the type from a table keyed by the
+allowlisted extension and ignores `File.type`. `/files` takes the type from the
+stored name's extension rather than `files.mime_type`, so a row written before
+the fix cannot carry a hostile type back out. No migration was needed: every
+existing row was plain `image/jpeg|png|webp`. `inlineSafe` is an allowlist
+compared on the essence, and every non-PDF response carries
+`Content-Security-Policy: default-src 'none'; … sandbox`. PDFs are left out of
+the CSP because Chrome will not open its viewer in a sandboxed document.
+
+Re-run of the same upload: stored as `image/png`, served
+`content-type: image/png` with `nosniff` and the sandbox CSP, so the SVG
+cannot render or run. A real public photo still serves `image/webp` inline.
+
+## S2. Creating a staff account signs the administrator in as that account
+
+**Severity: high.** The admin silently becomes someone else, and everything
+they do afterwards is audited under the new person's name.
+
+`/dashboard/users?/create` (`src/routes/dashboard/users/+page.server.ts:94`)
+calls `auth.api.signUpEmail` with the admin's request headers. Better Auth's
+`autoSignIn` defaults to **on** (`emailAndPassword` in `src/lib/server/auth.ts`
+does not turn it off), so sign-up creates a session for the new user and emits
+its cookie. `sveltekitCookies` copies every `set-cookie` from a server-side
+`auth.api.*` call onto the current SvelteKit response, which replaces the
+admin's `session_token`.
+
+**Verified.** Signed in as a super admin, created `lower@example.org` as
+`program_staff`: the action reported success, the cookie jar's
+`session_token` changed, `/dashboard/users` went from `200` to `403`, and
+`/dashboard/password` now showed `lower@example.org` as the signed-in account.
+
+**Fix.** `emailAndPassword: { autoSignIn: false }`. `/setup` relies on the
+auto sign-in to land the first admin on `/dashboard`, so it should then sign
+in explicitly (`auth.api.signInEmail`) or redirect to `/login`. Also delete any
+`session` rows already minted for accounts created this way.
+
+**Fixed.** `autoSignIn: false` in `auth.ts`. `/setup` now signs the first
+admin in explicitly with `signInEmail`. One consequence had to be handled:
+with `autoSignIn: false`, Better Auth stops throwing on a duplicate address and
+returns a synthetic user under a made-up id, so a public form cannot be used
+to probe for accounts. The users screen now checks for the address itself
+(case-folded) and returns 409, and both callers refuse if the role update
+touched no row.
+
+Verified: after creating `New.Worker@Example.org`, the admin's
+`session_token` was unchanged, `/dashboard/users` still returned 200, and the
+new account had 0 sessions. Re-posting `NEW.worker@example.org` got a 409 and
+no second row.
+
+**Not done:** sessions minted for accounts created before this fix are still
+in the `session` table. They expire on their own; delete them by hand if you
+want them gone sooner.
+
+## S3. An email typed with a capital letter creates an account with no role, and can brick `/setup`
+
+**Severity: high.**
+
+Better Auth lowercases the address on sign-up
+(`node_modules/better-auth/dist/api/routes/sign-up.mjs:165`). Both callers then
+assign the role by matching the address **as typed**:
+
+- `/setup` (`src/routes/setup/+page.server.ts:92`):
+  `.where(eq(user.email, form.data.email))`
+- `/dashboard/users?/create` (`+page.server.ts:117`): same.
+
+`emailField()` does not lowercase. For `Admin@Example.org` the `UPDATE`
+matches nothing. The account exists with no role, the action still reports
+success, and on `/setup` the user count is now 1, so the route **closes
+permanently**. The installation then has no super admin, and the only fix is
+editing the database by hand.
+
+The same mismatch sits in the login audit lookup
+(`src/routes/login/+page.server.ts:72`), which quietly undoes first-pass fix
+#13 (login rows carrying a user id) for anyone who types their address with a
+capital.
+
+**Verified.** `/setup` with `Admin.Test@Example.org` redirected to
+`/dashboard`; the row was `admin.test@example.org` with `role` and `role_id`
+both null; `/setup` then 302'd to `/login`; `/dashboard/users` and
+`/dashboard/applications` returned `403`. Creating `New.Worker@Example.org`
+from the users screen reported `ok` and left that account roleless too.
+
+**Fix.** Lowercase in `emailField()` (`.trim().toLowerCase()` before the
+check), or better, take the id from `signUpEmail`'s return value and update
+`where(eq(user.id, created.user.id))`. That also removes the race between two
+concurrent `/setup` posts, which can both pass `isFirstRun()`.
+
+**Fixed.** Both callers now take the id from `signUpEmail`'s return value and
+update `where(eq(user.id, …))`. The login audit lookup is case-folded.
+`emailField()` was left alone, so stored data and every other form are
+untouched.
+
+Verified: `/setup` with `Admin.Test@Example.org` gave a `super_admin` and
+`/dashboard/users` returned 200. `New.Worker@Example.org` got
+`program_staff`. A login as `ADMIN.Test@example.org` wrote a `login` audit
+row carrying the user id.
+
+## S4. Re-saving a volunteer's details duplicates checked references and verified licences, and resets the approval gate
+
+**Severity: high.** This is the failure `AGENTS.md` says
+`updateVolunteerDetails` exists to prevent ("Without that, a volunteer
+reopening their link would silently reset the approval gate"), and it happens
+through both doors.
+
+`updateVolunteerDetails` (`src/lib/server/volunteers.ts:800-927`) keeps
+credentials and references that staff have acted on (non-`pending`), deletes
+the rest, then **inserts every row it was posted** as new `pending` rows. But
+both forms prefill _all_ rows, including the kept ones:
+
+- `/volunteer/continue/[token]` load, `references:` / `credentials:` defaults
+- `/dashboard/volunteers/[id]/details` load, same
+
+So a submit posts the kept rows back, and they are inserted a second time as
+`pending`. Then:
+
+- `recomputeReferences` requires every reference to be `satisfactory`, so
+  `references_checked` flips to false;
+- `recomputeCredentials` requires every credential to be `verified`, so
+  `credentials_verified` flips to false and `setVolunteerStatus` **refuses
+  approval** ("must be verified before approval");
+- the coordinator now sees each referee and licence twice, one checked and
+  one not.
+
+Every "Save" on the staff details screen does this. That screen exists for
+recording half a phone call and coming back to finish it, so saving more than
+once is normal use.
+
+**Verified** with a scratch vitest against a DB copy, calling the real
+`updateVolunteerDetails`: two references marked `satisfactory` gave
+`references_checked = true`. Re-posting what the form prefills left four rows
+(`satisfactory, satisfactory, pending, pending`) and `references_checked =
+false`. The credential path is the same code and was not run separately.
+
+**Fix.** Prefill only the replaceable (`pending`) rows and show the locked ones
+read-only, which the details page already counts in `data.locked`. Or post
+row ids and have `updateVolunteerDetails` skip any posted row whose id is
+kept. The first fix is smaller and also stops a volunteer from editing a
+referee's details after the referee has been contacted.
+
+**Fixed differently from the suggestion.** Prefilling only the `pending` rows
+would have broken the volunteer's link, which requires two references: a
+volunteer whose two referees had already been contacted would have been
+asked for two more. Instead, `updateVolunteerDetails` skips any posted row
+identical to a kept one, comparing every field the form carries after
+trimming and case-folding. Re-posting the prefilled form is therefore a no-op.
+A referee or licence that actually changed still arrives as a new `pending`
+row, because nobody has checked the new one.
+
+Verified with the real `updateVolunteerDetails` against a DB copy. Two
+satisfactory references and one verified licence, re-posted with whitespace
+noise, stayed two rows and one row, with `references_checked` and
+`credentials_verified` both still true. Changing one referee's phone added one
+`pending` row and correctly set `references_checked` to false.
+
+## S5. The approval gate never reads `references_checked`
+
+**Severity: medium.** Doc and code disagree on a safeguarding control.
+
+`AGENTS.md` lists `references_checked` among the derived columns "the approval
+gate reads". `LOCKED_SECTIONS` tells coordinators that references cannot be
+hidden because "the reference checks are a safeguarding control". But
+`setVolunteerStatus` (`src/lib/server/workflow.ts:567-611`),
+`canApproveVolunteer` (`:645`) and `addPlacement` check only the safeguarding
+checklist and credentials. A volunteer with no references, or with one marked
+**unsatisfactory**, can be approved and placed with a beneficiary.
+
+§3.6 of the spec states only the checklist as the hard rule, so this may be a
+documentation error rather than a code one. But the dashboard is telling staff
+the opposite of what is enforced, and that needs settling either way.
+
+**From the code.**
+
+**Fix.** If references are meant to gate, add `referencesChecked === true` to
+`canApproveVolunteer` and the `approved` branch of `setVolunteerStatus`, with
+its own 422 message, so placement inherits it. If they are not meant to gate,
+correct `AGENTS.md` and the `LOCKED_SECTIONS` wording.
+
+**Left open by decision (2026-10-08).** The gate stays as it is: the
+checklist and licences only, which is what §3.6 makes a hard rule. The reason
+given was to leave managers as much freedom as possible over when references
+are good enough. The documentation mismatch also stands: `AGENTS.md` still
+says the gate reads `references_checked`, and `LOCKED_SECTIONS` still calls
+references a safeguarding control. Correct one or the other when this is
+revisited.
+
+## S6. Opening a volunteer's page mints a live, writable link, even for read-only staff
+
+**Severity: medium.**
+
+The load of `/dashboard/volunteers/[id]` (`+page.server.ts:83`) runs under
+`volunteers.read` and calls `ensureInvite`, which creates an **active** invite
+on first view and returns its URL to the page. So:
+
+- a user with only `volunteers.read` is handed a URL that writes to the
+  volunteer's file (`updateVolunteerDetails`): a write path without
+  `volunteers.write`;
+- every volunteer anyone has ever looked at has a working completion link,
+  whether or not a coordinator meant to send one;
+- the link stays active after the volunteer completes it and after approval,
+  so whoever holds it can keep rewriting the file, and through S4 keep
+  resetting the gate.
+
+Separately, `ensureInvite` is read-then-insert against a unique index on
+`volunteer_application_id`. Two first loads at once (a hover preload plus the
+click) can make the second insert throw, which is a 500.
+
+**From the code.**
+
+**Fix.** Create the invite only from a `volunteers.write` action (save or
+send), and omit `url` from the load for anyone without `volunteers.write`.
+Use `insert … onConflictDoNothing()` and then select. Consider deactivating
+the link when a volunteer reaches an approved stage.
+
+**Fixed.** The load calls `ensureInvite` only for `volunteers.write`, and
+otherwise reads the invite with `getInvite` and returns no URL. The page shows
+a one-line explanation in place of the link and its send controls.
+`ensureInvite` inserts with `onConflictDoNothing` on the application id and
+reads back the winner. **Not changed:** the link still stays active after
+completion and approval. That is a workflow choice, and S4's fix removes what
+made it harmful.
+
+Verified: a `volunteers.read`-only account viewing a volunteer created no
+invite, and the page contained no `/volunteer/continue/` URL. An admin's view
+created one. Four concurrent first views all returned 200 and created exactly
+one.
+
+## S7. "Place them" with no programme chosen is a 500
+
+**Severity: medium.**
+
+`addPlacement` (`src/routes/dashboard/volunteers/+page.server.ts:590`):
+
+```ts
+const pillarId = Number(formData.get('pillarId'));
+pillarId: Number.isFinite(pillarId) ? pillarId : null,
+```
+
+The sheet posts `pillarId=""` until a programme is picked
+(`volunteer-sheet.svelte:128`), and `Number('') === 0`. With `foreign_keys = ON`
+the insert fails on `pillar_id = 0`, and the error is not caught. Placement is
+offered as optional ("No programme" is a rendered state), so this is the
+default path rather than an edge case.
+
+**Verified** at the SQL level: `insert into volunteer_placements
+(volunteer_application_id, pillar_id) values (1, 0)` gives `FOREIGN KEY
+constraint failed`.
+
+**Fix.** `const raw = String(formData.get('pillarId') ?? ''); const pillarId =
+raw ? Number(raw) : null;` with a positive-integer check.
+
+**Fixed** as suggested, rejecting anything other than a positive integer.
+Verified: posting `pillarId=` returned "Placed." and stored `pillar_id NULL`.
+
+## S8. Smaller items
+
+- **Two reads of a volunteer's file write no audit row.** The
+  `/volunteer/continue/[token]` load and the `/dashboard/volunteers/[id]/details`
+  load both read the full application (date of birth, prior-conviction
+  answer, references), and neither calls `audit()`. `AGENTS.md`: "Reads too,
+  not just writes". The staff screen should write `viewed`. The token page
+  should write one with `metadata: { via: 'invite' }`, so a forwarded link
+  shows up as reads. `markRead` on the volunteer table also writes nothing.
+  _From the code._
+
+- **The bulk status message blames safeguarding for every refusal.**
+  `bulkStatus` reports any `HttpError` as "skipped — safeguarding incomplete",
+  including the unverified-licence 422 and a 400 for a status that is not a
+  volunteer status. Carry `err.body.message` per volunteer instead. _From the
+  code._
+
+- **`recomputeReferences`' docstring describes a different rule.** It says
+  "every reference has an outcome recorded and none of them came back
+  unsatisfactory". The code requires every reference to be `satisfactory`, so
+  `contacted` and `unreachable` hold the flag false. The code is the safer of
+  the two, so fix the comment. _From the code._
+
+- **`contentCrud`'s `restore` comment is wrong about `existingRow`.** It says
+  `existingRow` "filters tombstones out", but it does not
+  (`src/lib/server/crud.ts:155`). So `edit` and `delete` will act on a
+  soft-deleted row posted by id, for example editing a deleted disbursement
+  that no list shows. Add `isNull(table.deletedAt)` to `existingRow` where the
+  table supports it. _From the code._
+
+**All four fixed.** `viewed` audit rows on both loads, the token page's with
+`metadata: { via: 'invite', inviteId }`. `markRead` writes one `updated` row
+per volunteer. `bulkStatus` names each volunteer with the gate's own message.
+The docstring now states the real rule. `existingRow` excludes tombstones,
+which also makes `restore`'s comment true.
+
+## How the second pass was checked
+
+- A dev server on port 5199 against a copy of `local.db`, with
+  `SMTP_HOST`/`SMTP_USER`/`MAIL_ADMIN` blanked so no mail could leave, and
+  `RATE_LIMIT_DISABLED=1`. The users were deleted from that copy to exercise
+  `/setup`. The real database was never written to.
+- `updateVolunteerDetails` driven directly from a throwaway vitest spec (since
+  deleted) against another copy.
+- **Environment note:** the default `node` on this machine is v24, but
+  `better-sqlite3`'s native build in `node_modules` targets ABI 127 (Node 22).
+  Under v24, anything that opens the database (vitest server specs, `vite
+dev`) fails with `NODE_MODULE_VERSION 127 … requires 137`. `/usr/bin/node`
+  is v22 and works. Either rebuild the addon or pin the Node version.
+
+- After the fixes: `svelte-check` 0 errors (99 warnings, the same count as
+  before the fixes), eslint clean on every changed file, and the server unit
+  tests at 117/117 under Node 22. Each fix was then re-run against a fresh
+  copy over HTTP (S1, S2, S3, S6, S7) or through the real writer (S4). The
+  evidence is quoted under each entry.
+
+Not re-checked in this pass: the areas the first pass fixed, apart from where
+a new finding touches them (S3 on login auditing).
+
+---
+
+# First pass — all fixed
+
 A read of the server layer (`src/lib/server/**`, `src/hooks.server.ts`), the
 public form paths (`/apply`, `/volunteer`, `/contact`, `/donate`, `/forms/*`)
 and the dashboard routes, against the invariants stated in `AGENTS.md` and
