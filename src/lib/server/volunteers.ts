@@ -285,8 +285,9 @@ export async function recomputeCredentials(applicationId: number): Promise<void>
 
 /**
  * Rebuilds `references_checked` from the reference rows: true once every
- * reference has an outcome recorded and none of them came back unsatisfactory.
- * An application with no references on file is not "checked".
+ * reference on file has come back `satisfactory`. One still `contacted`, or
+ * `unreachable`, holds it false — a referee nobody reached has vouched for
+ * nobody. An application with no references on file is not "checked".
  */
 export async function recomputeReferences(applicationId: number): Promise<boolean> {
 	const rows = await db
@@ -677,8 +678,10 @@ export type VolunteerDetails = Partial<{
  *    — but a credential a safeguarding officer has already verified, or a
  *    reference somebody has already telephoned, is *not* the volunteer's to
  *    overwrite. Those rows survive the replacement, and the incoming set is
- *    written alongside them. Getting this wrong would silently reset the
- *    approval gate every time a volunteer reopened their link.
+ *    written alongside them — minus any row identical to one that survived,
+ *    since both forms post the kept rows back. Getting either half wrong
+ *    silently resets the approval gate every time a volunteer reopens their
+ *    link.
  */
 export async function updateVolunteerDetails(
 	event: RequestEvent,
@@ -800,7 +803,17 @@ export async function updateVolunteerDetails(
 	/* The join tables. Rows staff have acted on are kept; the rest are replaced. */
 	const keptCredentials = has('credentials')
 		? await db
-				.select({ id: volunteerCredentials.id })
+				.select({
+					id: volunteerCredentials.id,
+					professionId: volunteerCredentials.professionId,
+					otherProfession: volunteerCredentials.otherProfession,
+					licenseNumber: volunteerCredentials.licenseNumber,
+					licensingBody: volunteerCredentials.licensingBody,
+					specialization: volunteerCredentials.specialization,
+					yearsExperience: volunteerCredentials.yearsExperience,
+					issuedOn: volunteerCredentials.issuedOn,
+					expiresOn: volunteerCredentials.expiresOn
+				})
 				.from(volunteerCredentials)
 				.where(
 					and(
@@ -812,7 +825,14 @@ export async function updateVolunteerDetails(
 
 	const keptReferences = has('references')
 		? await db
-				.select({ id: volunteerReferences.id })
+				.select({
+					id: volunteerReferences.id,
+					fullName: volunteerReferences.fullName,
+					relationship: volunteerReferences.relationship,
+					organization: volunteerReferences.organization,
+					email: volunteerReferences.email,
+					phone: volunteerReferences.phone
+				})
 				.from(volunteerReferences)
 				.where(
 					and(
@@ -821,6 +841,68 @@ export async function updateVolunteerDetails(
 					)
 				)
 		: [];
+
+	/*
+	 * A kept row that comes back unchanged is the same row, not a new one.
+	 *
+	 * Both forms prefill every reference and credential on file, the checked
+	 * ones included, so every submit posts the kept rows back. Inserting them
+	 * again added a `pending` twin beside each satisfactory reference and
+	 * verified licence, which flipped `references_checked` and
+	 * `credentials_verified` to false and put an approved-ready volunteer back
+	 * behind the gate. That happened on every save of the staff details screen,
+	 * and every time a volunteer reopened their link.
+	 *
+	 * Matched on every field the form carries, so only an identical row is
+	 * skipped. A referee whose phone number changed, or a licence with a new
+	 * number, still comes in as a new `pending` row, because nobody has checked
+	 * the new one.
+	 */
+	const fingerprint = (values: unknown[]) =>
+		JSON.stringify(
+			values.map((value) =>
+				typeof value === 'string' ? value.trim().toLowerCase() : (value ?? null)
+			)
+		);
+
+	const referencePrint = (row: {
+		fullName: string;
+		relationship: string | null;
+		organization: string | null;
+		email: string | null;
+		phone: string | null;
+	}) => fingerprint([row.fullName, row.relationship, row.organization, row.email, row.phone]);
+
+	const credentialPrint = (row: {
+		professionId: number | null;
+		otherProfession: string | null;
+		licenseNumber: string | null;
+		licensingBody: string | null;
+		specialization: string | null;
+		yearsExperience: number | null;
+		issuedOn: string | null;
+		expiresOn: string | null;
+	}) =>
+		fingerprint([
+			row.professionId,
+			row.otherProfession,
+			row.licenseNumber,
+			row.licensingBody,
+			row.specialization,
+			row.yearsExperience,
+			row.issuedOn,
+			row.expiresOn
+		]);
+
+	const keptReferencePrints = new Set(keptReferences.map(referencePrint));
+	const keptCredentialPrints = new Set(keptCredentials.map(credentialPrint));
+
+	const newReferences = (input.references ?? []).filter(
+		(reference) => !keptReferencePrints.has(referencePrint(reference))
+	);
+	const newCredentials = credentials.filter(
+		(credential) => !keptCredentialPrints.has(credentialPrint(credential))
+	);
 
 	const keptCredentialIds = new Set(keptCredentials.map((row) => row.id));
 	const keptReferenceIds = new Set(keptReferences.map((row) => row.id));
@@ -878,10 +960,10 @@ export async function updateVolunteerDetails(
 				tx.delete(volunteerCredentials).where(inArray(volunteerCredentials.id, stale)).run();
 			}
 
-			if (credentials.length) {
+			if (newCredentials.length) {
 				tx.insert(volunteerCredentials)
 					.values(
-						credentials.map((credential) => ({
+						newCredentials.map((credential) => ({
 							volunteerApplicationId: applicationId,
 							professionId: credential.professionId,
 							otherProfession: credential.otherProfession,
@@ -912,10 +994,10 @@ export async function updateVolunteerDetails(
 				tx.delete(volunteerReferences).where(inArray(volunteerReferences.id, stale)).run();
 			}
 
-			if (input.references?.length) {
+			if (newReferences.length) {
 				tx.insert(volunteerReferences)
 					.values(
-						input.references.map((reference, index) => ({
+						newReferences.map((reference, index) => ({
 							volunteerApplicationId: applicationId,
 							fullName: reference.fullName,
 							relationship: reference.relationship,
