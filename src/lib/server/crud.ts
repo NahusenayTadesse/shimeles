@@ -153,10 +153,21 @@ export function contentCrud({
 		return (where.length ? query.where(and(...where)) : query).orderBy(asc(orderColumn));
 	};
 
-	/** The row as it is on disk, for checking what a write is about to touch. */
+	/**
+	 * The live row as it is on disk, for checking what a write is about to touch.
+	 *
+	 * Tombstones are excluded, which `restore` relies on (it reads the deleted
+	 * row itself). Without that, `edit` and `delete` would act on a row no list
+	 * shows, given only its id.
+	 */
 	const existingRow = async (id: number): Promise<Record<string, any> | undefined> => {
 		if (!pillarColumn && !beforeWrite) return undefined;
-		const [row] = await db.select().from(table).where(eq(table.id, id)).limit(1);
+		const live = supportsSoftDelete ? isNull(table.deletedAt) : undefined;
+		const [row] = await db
+			.select()
+			.from(table)
+			.where(and(eq(table.id, id), live))
+			.limit(1);
 		return row as Record<string, any> | undefined;
 	};
 
