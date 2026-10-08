@@ -245,7 +245,13 @@ export const GET: RequestHandler = async (event) => {
 	}
 
 	let servePath = filePath;
-	let mimeType = record.mimeType || mimeFor(params.name);
+	// From the stored name's extension, not `record.mimeType`: that column was
+	// written from the uploader's own `Content-Type` until it was found carrying
+	// `image/svg+xml; charset=utf-8` on a `.png`, and a row written before the
+	// fix keeps whatever it was given. The stored name is a UUID plus an
+	// extension `saveUploadedFile` allowlisted, so this is the one source here
+	// no uploader controls.
+	let mimeType = mimeFor(params.name);
 	let cacheControl: string = record.isPublic ? CACHE_TTL.public : CACHE_TTL.private;
 
 	const width = Number(event.url.searchParams.get('w'));
@@ -293,6 +299,22 @@ export const GET: RequestHandler = async (event) => {
 			: `attachment; filename="${encodeURIComponent(record.originalFilename)}"`,
 		'X-Content-Type-Options': 'nosniff',
 		/*
+		 * Whatever this file turns out to be, it may not run anything.
+		 *
+		 * The two checks above should already mean nothing executable is served
+		 * inline; this is what holds if one of them is wrong again. `sandbox`
+		 * gives the document an opaque origin, so even a script that did run
+		 * could not make a same-origin request with the viewer's session.
+		 * PDFs are the exception: Chrome refuses to open its PDF viewer in a
+		 * sandboxed document, and the viewer is not our page's script anyway.
+		 */
+		...(mimeType === 'application/pdf'
+			? {}
+			: {
+					'Content-Security-Policy':
+						"default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox"
+				}),
+		/*
 		 * Indexability, decided per file rather than per path.
 		 *
 		 * A public asset is a photograph the Foundation published and wants
@@ -339,9 +361,26 @@ export const GET: RequestHandler = async (event) => {
 	});
 };
 
-/** Only these render inline; everything else downloads. */
+/**
+ * Only these render inline; everything else downloads.
+ *
+ * An allowlist of exact types, compared on the type's essence. This used to
+ * be "anything under `image/` except `image/svg+xml`", and a blocklist of one
+ * spelling is beaten by the next spelling: `image/svg+xml; charset=utf-8`
+ * started with `image/`, was not equal to the excluded string, and rendered
+ * as a scriptable SVG document on our origin.
+ */
+const INLINE_TYPES = new Set([
+	'application/pdf',
+	'image/jpeg',
+	'image/png',
+	'image/webp',
+	'image/avif',
+	'image/heic',
+	'audio/mpeg',
+	'video/mp4',
+	'video/webm'
+]);
+
 const inlineSafe = (mimeType: string) =>
-	mimeType === 'application/pdf' ||
-	(mimeType.startsWith('image/') && mimeType !== 'image/svg+xml') ||
-	mimeType.startsWith('video/') ||
-	mimeType.startsWith('audio/');
+	INLINE_TYPES.has(mimeType.split(';', 1)[0].trim().toLowerCase());

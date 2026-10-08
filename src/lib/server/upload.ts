@@ -33,19 +33,33 @@ const FILES_DIR = env.FILES_DIR ?? '.tempFiles';
 
 if (!fs.existsSync(FILES_DIR)) fs.mkdirSync(FILES_DIR, { recursive: true });
 
-/** Extensions we are willing to hand back out. Anything else is rejected. */
-const ALLOWED_EXTENSIONS = new Set([
-	'.pdf',
-	'.jpg',
-	'.jpeg',
-	'.png',
-	'.webp',
-	'.avif',
-	'.heic',
-	'.txt',
-	'.doc',
-	'.docx'
-]);
+/**
+ * Extensions we are willing to hand back out, and the type each is stored as.
+ * Anything else is rejected.
+ *
+ * **The type comes from this table, never from the upload.** `File.type` is
+ * whatever the browser — or a script pretending to be one — put in the part's
+ * `Content-Type`, and `/files` serves the stored type straight back. An
+ * `r.png` declared as `image/svg+xml; charset=utf-8` used to be stored as
+ * exactly that and rendered inline as SVG on our own origin, with its script
+ * running in the session of whichever member of staff opened the receipt.
+ * The extension is the one thing about an upload this module has already
+ * checked, so it is the one thing the type is allowed to depend on.
+ */
+const MIME_BY_EXTENSION: Record<string, string> = {
+	'.pdf': 'application/pdf',
+	'.jpg': 'image/jpeg',
+	'.jpeg': 'image/jpeg',
+	'.png': 'image/png',
+	'.webp': 'image/webp',
+	'.avif': 'image/avif',
+	'.heic': 'image/heic',
+	'.txt': 'text/plain',
+	'.doc': 'application/msword',
+	'.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+};
+
+const ALLOWED_EXTENSIONS = new Set(Object.keys(MIME_BY_EXTENSION));
 
 export interface SaveOptions {
 	/** Public media (content-block images, pillar photos) versus case documents. */
@@ -96,7 +110,7 @@ export async function saveUploadedFile(file: File, options: SaveOptions = {}): P
 		.values({
 			originalFilename: file.name.slice(0, 255),
 			storagePath,
-			mimeType: file.type || 'application/octet-stream',
+			mimeType: MIME_BY_EXTENSION[ext],
 			sizeBytes: file.size,
 			isPublic: options.isPublic ?? false,
 			pillarId: options.pillarId ?? null,
