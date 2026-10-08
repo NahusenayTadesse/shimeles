@@ -1,5 +1,5 @@
 import { fail } from '@sveltejs/kit';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod/v4';
 import { emailField } from '$lib/forms/fields';
 import { db } from '$lib/server/db';
@@ -90,8 +90,27 @@ export const actions: Actions = {
 			return fail(400, { error: parsed.error.issues[0]?.message ?? 'Check the details.' });
 		}
 
+		const taken = () => fail(409, { error: 'That email address is already in use.' });
+
+		/*
+		 * Checked here because Better Auth no longer says.
+		 *
+		 * With `autoSignIn: false` (see `auth.ts`), sign-up stops throwing for an
+		 * address that already has an account: it answers with a synthetic user
+		 * under a made-up id, so a public sign-up form cannot be used to probe
+		 * for accounts. This screen is not public, and an administrator needs
+		 * to be told.
+		 */
+		const [existing] = await db
+			.select({ id: user.id })
+			.from(user)
+			.where(sql`lower(${user.email}) = lower(${parsed.data.email})`)
+			.limit(1);
+		if (existing) return taken();
+
+		let userId: string;
 		try {
-			await auth.api.signUpEmail({
+			const created = await auth.api.signUpEmail({
 				body: {
 					name: parsed.data.name,
 					email: parsed.data.email,
@@ -100,9 +119,10 @@ export const actions: Actions = {
 				headers: event.request.headers,
 				asResponse: false
 			});
+			userId = created.user.id;
 		} catch (err) {
 			console.error('user create failed', err);
-			return fail(409, { error: 'That email address is already in use.' });
+			return fail(500, { error: 'The account could not be created. Please try again.' });
 		}
 
 		const [role] = await db
@@ -111,12 +131,25 @@ export const actions: Actions = {
 			.where(eq(roles.id, parsed.data.roleId))
 			.limit(1);
 
-		await db
+		const updated = await db
 			.update(user)
 			.set({ roleId: parsed.data.roleId, role: role?.slug ?? null, emailVerified: true })
-			.where(eq(user.email, parsed.data.email));
+			// By id: Better Auth stores the address lowercased, and matching on it
+			// as typed left `New.Worker@…` with no role behind a success message.
+			.where(eq(user.id, userId))
+			.returning({ id: user.id });
 
-		audit({ event, action: 'created', entityType: 'user', metadata: { email: parsed.data.email } });
+		// Nothing updated means the id was the synthetic one: somebody else took
+		// the address between the check above and the sign-up.
+		if (updated.length === 0) return taken();
+
+		audit({
+			event,
+			action: 'created',
+			entityType: 'user',
+			entityId: userId,
+			metadata: { email: parsed.data.email }
+		});
 		return { ok: true };
 	},
 

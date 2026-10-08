@@ -59,7 +59,18 @@ export const auth = betterAuth({
 		 * who has *forgotten* their password cannot be asked to judge whether
 		 * their other sessions are safe.
 		 */
-		revokeSessionsOnPasswordReset: true
+		revokeSessionsOnPasswordReset: true,
+		/**
+		 * Creating an account must not sign anybody in as it.
+		 *
+		 * Every sign-up here is server-side — `/setup` and the staff-account form
+		 * — and `sveltekitCookies` copies the session cookie from any
+		 * `auth.api.*` call onto the current response. With Better Auth's default
+		 * of `true`, an administrator adding a caseworker was silently swapped
+		 * into the caseworker's account, and everything they did next was
+		 * audited under the wrong name. `/setup` signs in explicitly instead.
+		 */
+		autoSignIn: false
 	},
 	/**
 	 * Throttling for `/api/auth/*`.

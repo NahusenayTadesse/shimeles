@@ -70,12 +70,14 @@ export const actions: Actions = {
 			);
 		}
 
+		let userId: string;
 		try {
-			await auth.api.signUpEmail({
+			const created = await auth.api.signUpEmail({
 				body: { name: form.data.name, email: form.data.email, password: form.data.password },
 				headers: event.request.headers,
 				asResponse: false
 			});
+			userId = created.user.id;
 		} catch (err) {
 			console.error('setup signup failed', err);
 			return message(
@@ -85,10 +87,32 @@ export const actions: Actions = {
 			);
 		}
 
-		await db
+		// By id, never by the address as typed: Better Auth stores it lowercased,
+		// so `Admin@Example.org` matched nothing here, the first account was left
+		// with no role, and — the user count now being one — this route had
+		// closed itself on an installation nobody could administer.
+		const updated = await db
 			.update(user)
 			.set({ roleId: superAdmin.id, role: ROLE.SUPER_ADMIN, emailVerified: true })
-			.where(eq(user.email, form.data.email));
+			.where(eq(user.id, userId))
+			.returning({ id: user.id });
+
+		// No row means Better Auth handed back a synthetic user: the address was
+		// already taken, which on this route means a second tab finished first.
+		if (updated.length === 0) throw error(403, 'Setup has already been completed.');
+
+		// Sign-up no longer signs in (`autoSignIn: false` in `auth.ts`), so the
+		// first administrator is signed in here, deliberately and as themselves.
+		try {
+			await auth.api.signInEmail({
+				body: { email: form.data.email, password: form.data.password },
+				headers: event.request.headers,
+				asResponse: false
+			});
+		} catch (err) {
+			console.error('setup sign-in failed', err);
+			throw redirect(302, '/login');
+		}
 
 		throw redirect(302, '/dashboard');
 	}

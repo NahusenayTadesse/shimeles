@@ -1,5 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
-import { count, eq } from 'drizzle-orm';
+import { count, sql } from 'drizzle-orm';
 import { message, superValidate } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { z } from 'zod/v4';
@@ -69,7 +69,9 @@ export const actions: Actions = {
 		const [signedIn] = await db
 			.select({ id: user.id })
 			.from(user)
-			.where(eq(user.email, form.data.email))
+			// Folded: Better Auth stores the address lowercased, and someone who
+			// signs in as `Aster@…` would otherwise get an audit row naming nobody.
+			.where(sql`lower(${user.email}) = lower(${form.data.email})`)
 			.limit(1);
 
 		audit({
