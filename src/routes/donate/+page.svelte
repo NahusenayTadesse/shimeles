@@ -7,7 +7,6 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
-	import { Badge } from '$lib/components/ui/badge/index.js';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import * as Tabs from '$lib/components/ui/tabs/index.js';
 	import BlockRenderer from '$lib/content/BlockRenderer.svelte';
@@ -16,6 +15,7 @@
 	import Errors from '$lib/formComponents/Errors.svelte';
 	import { focusFirstError } from '$lib/formComponents/form-errors';
 	import LoadingBtn from '$lib/formComponents/LoadingBtn.svelte';
+	import ImageSelect from '$lib/formComponents/ImageSelect.svelte';
 	import InputComp from '$lib/formComponents/InputComp.svelte';
 	import FileUpload from '$lib/formComponents/FileUpload.svelte';
 	import CheckboxField from '$lib/formComponents/CheckboxField.svelte';
@@ -24,7 +24,6 @@
 	import PaymentNotice from '$lib/components/payment-notice.svelte';
 	import { CircleCheck, Copy, HeartHandshake, Package, Receipt, Upload } from '@lucide/svelte';
 	import { UPLOAD_ACCEPT_ATTRIBUTE, MAX_UPLOAD_MB } from '$lib/forms/uploads';
-	import { cn } from '$lib/utils';
 
 	let { data, form: actionResult } = $props();
 
@@ -558,27 +557,26 @@
 					     account; local donors need the birr one. -->
 							{#if data.payments.length > 1}
 								<div class="flex flex-col gap-2">
-									<Label>{s('donate.method', 'How will you send it?')}</Label>
-									<div class="grid gap-2">
-										{#each data.payments as account (account.accountId)}
-											<button
-												type="button"
-												onclick={() => ($form.paymentAccountId = account.accountId)}
-												class={cn(
-													'flex items-center justify-between gap-3 rounded-2xl border p-3.5 text-left text-sm transition-colors',
-													$form.paymentAccountId === account.accountId
-														? 'border-primary bg-primary/5'
-														: 'hover:bg-muted'
-												)}
-											>
-												<span class="font-medium">{account.methodName}</span>
-												<Badge variant="outline">{account.currency}</Badge>
-											</button>
-										{/each}
-									</div>
+									<Label id="payment-method-label"
+										>{s('donate.method', 'How will you send it?')}</Label
+									>
+									<!-- Real radios named paymentAccountId: they post the choice themselves. -->
+									<ImageSelect
+										name="paymentAccountId"
+										layout="logo"
+										labelledBy="payment-method-label"
+										bind:value={$form.paymentAccountId}
+										items={data.payments.map((account) => ({
+											value: account.accountId,
+											name: account.methodName,
+											image: account.methodLogo,
+											meta: account.currency
+										}))}
+									/>
 								</div>
+							{:else}
+								<input type="hidden" name="paymentAccountId" value={$form.paymentAccountId ?? ''} />
 							{/if}
-							<input type="hidden" name="paymentAccountId" value={$form.paymentAccountId ?? ''} />
 
 							<!-- Under the accounts, where the donor is choosing how to send
 							     it and is closest to expecting a card field. -->
