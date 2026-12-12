@@ -2,7 +2,8 @@
 	import type { Component } from 'svelte';
 	import type { IconProps } from '@lucide/svelte';
 	import type { ActionResult } from '@sveltejs/kit';
-	import { enhance } from '$app/forms';
+	import { applyAction, enhance } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { toast } from 'svelte-sonner';
 	import * as AlertDialog from '$lib/components/ui/alert-dialog/index.js';
 	import {
@@ -124,9 +125,15 @@
 				{action}
 				use:enhance={() => {
 					busy = true;
-					return async ({ result, update }) => {
+					return async ({ result }) => {
 						const refused = report(result);
-						await update({ reset: false });
+						/*
+						 * The page's data is refreshed, but the answer is not handed to its `form`:
+						 * this has already said it, and a page that toasts `form.error` too would say
+						 * it twice.
+						 */
+						if (result.type === 'redirect') await applyAction(result);
+						else await invalidateAll();
 						busy = false;
 						// Closed only when it worked: a refusal that closed the question too would
 						// look like the step was done.

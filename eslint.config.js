@@ -68,6 +68,7 @@ export default defineConfig(
 		 */
 		files: [
 			'src/lib/server/crud.ts',
+			'src/lib/server/childCrud.ts',
 			'src/lib/dashboard/**/*.{ts,svelte}',
 			'src/lib/components/Table/**/*.svelte',
 			'src/lib/components/NavMain.svelte',

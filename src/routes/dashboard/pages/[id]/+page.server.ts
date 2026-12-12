@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod/v4';
 import { db } from '$lib/server/db';
 import { contentBlocks, pages } from '$lib/server/db/schema';
@@ -8,6 +8,8 @@ import { flagField } from '$lib/server/crud';
 import { invalidateContent } from '$lib/server/content';
 import { savePublicImage } from '$lib/server/upload';
 import { audit } from '$lib/server/audit';
+import { bad, ok } from '$lib/server/actionResults';
+import { nextSortOrder, reorderOwned, softDeleteOwned } from '$lib/server/childCrud';
 import { METRIC_LABELS, isMetricKey, isMoneyMetric } from '$lib/metrics';
 import { PUBLIC_CHARTS, isPublicChartKey } from '$lib/server/charts';
 import type { Actions, PageServerLoad } from './$types';
@@ -267,24 +269,24 @@ export const actions: Actions = {
 		);
 		if (contentError) return fail(400, { error: contentError });
 
-		const [{ next }] = await db
-			.select({ next: sql<number>`coalesce(max(sort_order), -1) + 1` })
-			.from(contentBlocks)
-			.where(eq(contentBlocks.pageId, pageId));
-
-		await db.insert(contentBlocks).values({
-			pageId,
-			blockType: parsed.data.blockType,
-			heading: parsed.data.heading || null,
-			content,
-			isPublished: parsed.data.isPublished,
-			sortOrder: next,
-			createdBy: access.userId,
-			updatedBy: access.userId
-		});
+		const [block] = await db
+			.insert(contentBlocks)
+			.values({
+				pageId,
+				blockType: parsed.data.blockType,
+				heading: parsed.data.heading || null,
+				content,
+				isPublished: parsed.data.isPublished,
+				// Appended at the end; reordering is its own action.
+				sortOrder: nextSortOrder(contentBlocks, 'pageId', pageId),
+				createdBy: access.userId,
+				updatedBy: access.userId
+			})
+			.returning({ id: contentBlocks.id });
 
 		invalidateContent('pages');
-		audit({ event, action: 'created', entityType: 'content_block', entityId: pageId });
+		// The block's own id: this used to log the page's id against `content_block`.
+		audit({ event, action: 'created', entityType: 'content_block', entityId: block?.id });
 
 		return { ok: true };
 	},
@@ -337,50 +339,42 @@ export const actions: Actions = {
 
 	deleteBlock: async (event) => {
 		const { access, pageId } = await guard(event as never);
-		const formData = await event.request.formData();
-		const blockId = Number(formData.get('blockId'));
+		const blockId = Number((await event.request.formData()).get('blockId'));
+		if (!Number.isInteger(blockId)) return bad('Unknown block.');
 
-		if (!Number.isFinite(blockId)) return fail(400, { error: 'Unknown block.' });
-
-		await db
-			.update(contentBlocks)
-			.set({ deletedAt: new Date(), deletedBy: access.userId })
-			.where(and(eq(contentBlocks.id, blockId), eq(contentBlocks.pageId, pageId)));
+		// Only this page's blocks: a block id from another page matches nothing.
+		if (!softDeleteOwned(contentBlocks, 'pageId', blockId, pageId, access.userId)) {
+			return bad('That block no longer exists.', 404);
+		}
 
 		invalidateContent('pages');
 		audit({ event, action: 'deleted', entityType: 'content_block', entityId: blockId });
 
-		return { ok: true };
+		return ok('Block deleted');
 	},
 
 	reorder: async (event) => {
 		const { pageId } = await guard(event as never);
-		const formData = await event.request.formData();
-		const order = String(formData.get('order') ?? '')
+		const order = String((await event.request.formData()).get('order') ?? '')
 			.split(',')
-			.map(Number)
-			.filter(Number.isFinite);
+			.map(Number);
 
-		if (order.length === 0) return fail(400, { error: 'Nothing to reorder.' });
-
-		db.transaction((tx) => {
-			order.forEach((blockId, index) => {
-				tx.update(contentBlocks)
-					.set({ sortOrder: index })
-					.where(and(eq(contentBlocks.id, blockId), eq(contentBlocks.pageId, pageId)))
-					.run();
-			});
-		});
+		if (reorderOwned(contentBlocks, 'pageId', pageId, order) === 'stale') {
+			return bad(
+				'The blocks changed while you were moving them. Reload the page and try again.',
+				409
+			);
+		}
 
 		invalidateContent('pages');
 		audit({
 			event,
-			action: 'updated',
+			action: 'reordered',
 			entityType: 'page',
 			entityId: pageId,
-			metadata: { reordered: true }
+			metadata: { ids: order }
 		});
 
-		return { ok: true };
+		return ok('New order saved');
 	}
 };

@@ -263,6 +263,6 @@ export const actions: Actions = {
 		invalidateAccess(userId);
 		audit({ event, action: 'updated', entityType: 'user', entityId: userId, metadata: { banned } });
 
-		return { ok: true };
+		return { message: banned ? 'Account suspended' : 'Account restored' };
 	}
 };

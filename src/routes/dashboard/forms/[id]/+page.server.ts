@@ -1,5 +1,5 @@
 import { error, fail } from '@sveltejs/kit';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod/v4';
 import { db } from '$lib/server/db';
 import { formDefinitions, formFields } from '$lib/server/db/schema';
@@ -7,6 +7,8 @@ import { requirePermission } from '$lib/server/permissions';
 import { flagField } from '$lib/server/crud';
 import { invalidateForms, loadForm } from '$lib/server/forms';
 import { audit } from '$lib/server/audit';
+import { bad, ok } from '$lib/server/actionResults';
+import { nextSortOrder, reorderOwned, softDeleteOwned } from '$lib/server/childCrud';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -168,11 +170,6 @@ export const actions: Actions = {
 		if (patternError) return fail(400, { error: patternError });
 
 		// Appended at the end; reordering is its own action.
-		const [{ next }] = await db
-			.select({ next: sql<number>`coalesce(max(sort_order), -1) + 1` })
-			.from(formFields)
-			.where(eq(formFields.formDefinitionId, definition.id));
-
 		try {
 			await db.insert(formFields).values({
 				formDefinitionId: definition.id,
@@ -187,7 +184,7 @@ export const actions: Actions = {
 				showWhenFieldKey: parsed.data.showWhenFieldKey || null,
 				showWhenValue: parsed.data.showWhenValue || null,
 				mapsTo: parsed.data.mapsTo ?? null,
-				sortOrder: next
+				sortOrder: nextSortOrder(formFields, 'formDefinitionId', definition.id)
 			});
 		} catch (err) {
 			// The unique index on (form, field_key) is the likely cause.
@@ -260,51 +257,43 @@ export const actions: Actions = {
 	 */
 	deleteField: async (event) => {
 		const definition = await guard(event as never);
-		const formData = await event.request.formData();
-		const fieldId = Number(formData.get('fieldId'));
+		const fieldId = Number((await event.request.formData()).get('fieldId'));
+		if (!Number.isInteger(fieldId)) return bad('Unknown question.');
 
-		if (!Number.isFinite(fieldId)) return fail(400, { error: 'Unknown question.' });
-
-		await db
-			.update(formFields)
-			.set({ deletedAt: new Date(), isActive: false })
-			.where(and(eq(formFields.id, fieldId), eq(formFields.formDefinitionId, definition.id)));
+		// Only this form's questions: an id from another form matches nothing.
+		if (!softDeleteOwned(formFields, 'formDefinitionId', fieldId, definition.id)) {
+			return bad('That question no longer exists.', 404);
+		}
 
 		invalidateForms(definition.slug);
 		audit({ event, action: 'deleted', entityType: 'form_field', entityId: fieldId });
 
-		return { ok: true };
+		return ok('Question removed');
 	},
 
-	/** Applies a new order from the drag-reorder list, as one ordered id list. */
+	/** Applies a new order from the move buttons, as the whole ordered id list. */
 	reorder: async (event) => {
 		const definition = await guard(event as never);
-		const formData = await event.request.formData();
-		const order = String(formData.get('order') ?? '')
+		const order = String((await event.request.formData()).get('order') ?? '')
 			.split(',')
-			.map(Number)
-			.filter(Number.isFinite);
+			.map(Number);
 
-		if (order.length === 0) return fail(400, { error: 'Nothing to reorder.' });
-
-		db.transaction((tx) => {
-			order.forEach((fieldId, index) => {
-				tx.update(formFields)
-					.set({ sortOrder: index })
-					.where(and(eq(formFields.id, fieldId), eq(formFields.formDefinitionId, definition.id)))
-					.run();
-			});
-		});
+		if (reorderOwned(formFields, 'formDefinitionId', definition.id, order) === 'stale') {
+			return bad(
+				'The questions changed while you were moving them. Reload the page and try again.',
+				409
+			);
+		}
 
 		invalidateForms(definition.slug);
 		audit({
 			event,
-			action: 'updated',
+			action: 'reordered',
 			entityType: 'form_definition',
 			entityId: definition.id,
-			metadata: { reordered: true }
+			metadata: { ids: order }
 		});
 
-		return { ok: true };
+		return ok('New order saved');
 	}
 };

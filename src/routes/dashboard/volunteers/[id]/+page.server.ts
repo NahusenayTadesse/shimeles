@@ -184,6 +184,9 @@ export const actions: Actions = {
 	regenerate: async (event) => {
 		const { access, id } = await guard(event, 'volunteers.write');
 		const invite = await regenerateInviteToken(event, id, access.userId);
-		return { ok: true, url: inviteUrl(invite.token) };
+		return {
+			message: 'A new link was made. The old one no longer works.',
+			url: inviteUrl(invite.token)
+		};
 	}
 };

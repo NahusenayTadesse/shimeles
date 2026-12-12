@@ -29,6 +29,7 @@
 
 	$effect(() => {
 		if (form?.error) toast.error(form.error);
+		else if (form?.message) toast.success(form.message);
 		else if (form?.ok) toast.success('Saved');
 	});
 

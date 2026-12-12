@@ -13,8 +13,7 @@
 
 	$effect(() => {
 		if (form?.error) toast.error(form.error);
-		else if (form?.reference) toast.success(`Reminder sent, reference ${form.reference}`);
-		else if (form?.ok) toast.success('Saved');
+		else if (form?.message) toast.success(form.message);
 	});
 
 	const isDue = (date: string | null) => Boolean(date && date <= data.today);

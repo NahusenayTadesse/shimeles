@@ -147,7 +147,7 @@ export const actions: Actions = {
 			metadata: { reminderSent: true, reference: referenceCode }
 		});
 
-		return { ok: true, reference: referenceCode };
+		return { message: `Reminder sent, reference ${referenceCode}`, reference: referenceCode };
 	},
 
 	setStatus: async (event) => {
@@ -176,6 +176,13 @@ export const actions: Actions = {
 			entityId: id,
 			metadata: { status }
 		});
-		return { ok: true };
+		return {
+			message:
+				status === 'cancelled'
+					? 'Pledge cancelled'
+					: status === 'paused'
+						? 'Pledge paused'
+						: 'Pledge active again'
+		};
 	}
 };
