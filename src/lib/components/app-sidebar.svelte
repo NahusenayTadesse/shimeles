@@ -3,7 +3,8 @@
 	import { useSidebar } from '$lib/components/ui/sidebar/index.js';
 	import type { ComponentProps } from 'svelte';
 	import NavMain from './NavMain.svelte';
-	import { visibleSections } from '$lib/dashboard/nav';
+	import { dashboardApps, visibleSections } from '$lib/dashboard/nav';
+	import AppSwitcher from '$lib/dashboard/app-switcher.svelte';
 	import type { Permission } from '$lib/permissions';
 
 	/**
@@ -26,6 +27,7 @@
 	} = $props();
 
 	const visible = $derived(visibleSections(counts, permissions));
+	const apps = $derived(dashboardApps(visible));
 
 	const sidebar = useSidebar();
 	const closeSidebar = () => {
@@ -46,6 +48,7 @@
 					>Foundation</span
 				>
 			</a>
+			<div class="mt-3"><AppSwitcher {apps} onnavigate={closeSidebar} /></div>
 		</div>
 
 		<div class="flex-1 py-2">

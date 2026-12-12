@@ -70,7 +70,7 @@ describe('owned primitives', () => {
 	it('lists only the owner’s live rows, in their order', async () => {
 		softDeleteOwned(table, 'formId', 2, 1);
 		expect(
-			(await ownedRows(table, 'formId', 1)).map((row: { label: string }) => row.label)
+			(await ownedRows(table, 'formId', 1)).map((row) => String(row.label))
 		).toEqual(['a', 'c']);
 	});
 

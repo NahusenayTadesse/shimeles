@@ -18,10 +18,17 @@
 
 	import type { Permission } from '$lib/permissions';
 	import { formatDate } from '$lib/dates';
+	import AppLauncher from '$lib/dashboard/app-launcher.svelte';
+	import { dashboardApps, visibleSections } from '$lib/dashboard/nav';
 
 	let { data } = $props();
 
 	const has = (permission: Permission) => data.access.permissions.includes(permission);
+
+	/** The same apps, from the same counts, as the switcher at the top of the sidebar. */
+	const apps = $derived(
+		dashboardApps(visibleSections(data.counts ?? {}, data.access.permissions as Permission[]))
+	);
 
 	const totalCases = $derived(data.byStatus.reduce((sum, row) => sum + row.total, 0));
 
@@ -95,6 +102,8 @@
 			{/if}
 		</p>
 	</div>
+
+	<AppLauncher {apps} />
 
 	<!--
 		The queue comes before the totals. A number tells you how things stand;

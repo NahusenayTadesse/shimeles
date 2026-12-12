@@ -34,7 +34,14 @@ export type NavEntry = {
 	items?: { title: string; url: string; permission?: Permission }[];
 };
 
-export type NavSection = { section: string | null; items: NavEntry[] };
+export type NavSection = {
+	section: string | null;
+	items: NavEntry[];
+	/** For a named section, which is also an app on the launcher and the switcher. */
+	icon?: any;
+	/** One line on the launcher tile: what this part of the dashboard is for. */
+	description?: string;
+};
 
 /**
  * The dashboard's full navigation tree — one definition shared by the
@@ -60,6 +67,8 @@ export function dashboardSections(counts: Record<string, number> = {}): NavSecti
 		},
 		{
 			section: 'Case work',
+			icon: ClipboardList,
+			description: 'Applications, volunteers, beneficiaries and messages',
 			items: [
 				{
 					title: 'Applications',
@@ -157,6 +166,8 @@ export function dashboardSections(counts: Record<string, number> = {}): NavSecti
 		},
 		{
 			section: 'Money',
+			icon: HeartHandshake,
+			description: 'Donations, pledges, gifts in kind and disbursements',
 			items: [
 				{
 					title: 'Donations',
@@ -210,6 +221,8 @@ export function dashboardSections(counts: Record<string, number> = {}): NavSecti
 		},
 		{
 			section: 'Website',
+			icon: LayoutTemplate,
+			description: 'Pages, the blog, programmes and the forms the public fills in',
 			items: [
 				{
 					title: 'Homepage',
@@ -281,6 +294,8 @@ export function dashboardSections(counts: Record<string, number> = {}): NavSecti
 		},
 		{
 			section: 'System',
+			icon: Settings,
+			description: 'Settings, statuses, users, roles and the audit log',
 			items: [
 				{
 					title: 'Site settings',
@@ -402,4 +417,42 @@ export function currentEntity(sections: NavSection[], pathname: string): NavEntr
 		}
 	}
 	return null;
+}
+
+/**
+ * The dashboard's apps: each named section of the sidebar, as one place to go.
+ *
+ * Not a second tree. An app is its section — the same entries, already filtered by
+ * `visibleSections` — so the launcher, the switcher and the palette can never offer something
+ * the sidebar does not, or something this user would be refused. `badge` adds up what is
+ * waiting in it, from the same counts the sidebar badges and the Overview queue read.
+ */
+export type DashboardApp = {
+	id: string;
+	title: string;
+	icon?: any;
+	description?: string;
+	/** Where the app opens: its first entry. */
+	entry: string;
+	badge: number;
+	items: NavEntry[];
+};
+
+export function dashboardApps(sections: NavSection[]): DashboardApp[] {
+	return sections
+		.filter((section) => section.section && section.items.length)
+		.map((section) => ({
+			id: section.section!.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+			title: section.section!,
+			icon: section.icon,
+			description: section.description,
+			entry: section.items[0].url,
+			badge: section.items.reduce((sum, item) => sum + (item.counter ?? 0), 0),
+			items: section.items
+		}));
+}
+
+/** The app the current page is in, or null on a page that belongs to none (Overview). */
+export function currentApp(apps: DashboardApp[], pathname: string): DashboardApp | null {
+	return apps.find((app) => app.items.some((item) => groupOwnsPath(item, pathname))) ?? null;
 }

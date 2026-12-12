@@ -34,20 +34,36 @@
 	 * relies on.
 	 */
 	const pages = $derived(
-		dashboardSections()
-			.flatMap((section) => section.items)
-			.filter((item) => has(item.permission))
-			.flatMap((item) =>
-				item.items
-					? [
-							{ label: item.title, path: item.url },
-							...item.items
-								.filter((sub) => has(sub.permission) && sub.url !== item.url)
-								.map((sub) => ({ label: sub.title, path: sub.url }))
-						]
-					: [{ label: item.title, path: item.url }]
-			)
+		dashboardSections().flatMap((section) => {
+			// Each page remembers the part of the dashboard it is in, so the palette can group by
+			// it — and so typing "money" finds Donations, Pledges and the rest.
+			const app = section.section ?? 'Dashboard';
+			return section.items
+				.filter((item) => has(item.permission))
+				.flatMap((item) =>
+					item.items
+						? [
+								{ label: item.title, path: item.url, app },
+								...item.items
+									.filter((sub) => has(sub.permission) && sub.url !== item.url)
+									.map((sub) => ({ label: sub.title, path: sub.url, app }))
+							]
+						: [{ label: item.title, path: item.url, app }]
+				);
+		})
 	);
+
+	/** The pages matching what is typed — by their own name or their app's — grouped by app. */
+	const pageGroups = $derived.by(() => {
+		const query = term.trim().toLowerCase();
+		const groups: Record<string, typeof pages> = {};
+		for (const item of pages) {
+			if (item.label.toLowerCase().includes(query) || item.app.toLowerCase().includes(query)) {
+				(groups[item.app] ??= []).push(item);
+			}
+		}
+		return Object.entries(groups);
+	});
 
 	let isOpen = $state(false);
 	let term = $state('');
@@ -202,18 +218,15 @@
 					</Command.Group>
 				{/each}
 
-				{@const matchingPages = pages.filter((item) =>
-					item.label.toLowerCase().includes(term.trim().toLowerCase())
-				)}
-				{#if matchingPages.length}
-					<Command.Group heading="Pages">
-						{#each matchingPages as item (item.path)}
+				{#each pageGroups as [app, items] (app)}
+					<Command.Group heading="Pages · {app}">
+						{#each items as item (item.path)}
 							<Command.LinkItem href={item.path} value={item.label} onSelect={close}>
 								{item.label}
 							</Command.LinkItem>
 						{/each}
 					</Command.Group>
-				{/if}
+				{/each}
 			</Command.List>
 		</Command.Root>
 	</Dialog.Content>
