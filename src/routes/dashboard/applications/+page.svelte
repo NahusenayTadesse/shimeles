@@ -349,6 +349,7 @@
 				data={data.rows}
 				search={false}
 				fileName="Applications"
+				rowHref={(row) => `/dashboard/applications/${row.id}`}
 				excludeFilters={['pillarName', 'status']}
 				caseScoped
 				bind:selected={selectedRows}

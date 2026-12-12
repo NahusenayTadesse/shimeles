@@ -12,7 +12,8 @@
 		columns,
 		rows,
 		emptyMessage = '',
-		caseScoped = false
+		caseScoped = false,
+		rowHref = undefined
 	}: {
 		title: string;
 		/** One line telling the admin where this content shows up on the site. */
@@ -26,6 +27,8 @@
 		emptyMessage?: string;
 		/** Case data, so an empty table may mean "no programme assigned". */
 		caseScoped?: boolean;
+		/** Where a row leads, for a list whose rows open a record of their own. */
+		rowHref?: (row: any) => string | null | undefined;
 	} = $props();
 </script>
 
@@ -43,6 +46,7 @@
 			search={true}
 			fileName={title}
 			{caseScoped}
+			{rowHref}
 			emptyMessage={emptyMessage ||
 				`Nothing has been added yet. Use “${addTitle}” above to create the first one.`}
 		/>

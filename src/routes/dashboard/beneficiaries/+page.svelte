@@ -69,4 +69,5 @@
 	{columns}
 	rows={data.rows}
 	caseScoped
+	rowHref={(row) => `/dashboard/beneficiaries/${row.id}`}
 />

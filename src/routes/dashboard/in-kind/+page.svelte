@@ -287,6 +287,7 @@
 				data={data.rows}
 				search={false}
 				fileName="Gifts in kind"
+				rowHref={(row) => `/dashboard/in-kind/${row.id}`}
 				excludeFilters={['status', 'handover']}
 				emptyMessage="Offers of goods and services arrive from the public donate page."
 			/>

@@ -17,6 +17,7 @@
 	import FacetFilter from './facet-filter.svelte';
 	import DataTableSort from './data-table-sort.svelte';
 	import { selectColumn } from '$lib/dashboard/columns';
+	import { columnMemoryKey, readColumnVisibility, saveColumnVisibility } from './column-memory';
 
 	import { Input } from '$lib/components/ui/input/index.js';
 
@@ -38,7 +39,12 @@
 		caseScoped = false,
 		selectable = false,
 		excludeFilters = [],
-		bulkActions
+		bulkActions,
+		getRowId = undefined,
+		rowHref = undefined,
+		rowClass = undefined,
+		summary = [],
+		rememberColumns = true
 	}: DataTableProps<TData, TValue> = $props();
 	import { createSvelteTable, FlexRender } from '$lib/components/ui/data-table/index.js';
 	import * as Table from '$lib/components/ui/table/index.js';
@@ -104,6 +110,38 @@
 		 * callback, so an action can empty the selection once it has run.
 		 */
 		bulkActions?: Snippet<[{ rows: TData[]; clear: () => void }]>;
+		/**
+		 * A row's identity. Without it a row is known by its position, so a selection cannot
+		 * outlive the rows it was made on and is cleared whenever they change — otherwise the next
+		 * page's first row would inherit the previous page's tick, and a bulk action would act on
+		 * somebody nobody picked. With it, a ticked row stays ticked across pages and refreshes.
+		 */
+		getRowId?: (row: TData, index: number) => string;
+		/**
+		 * Where a row leads. The whole row (or phone card) then opens it; a click on a link,
+		 * button or input inside the row still does its own thing, selecting text does nothing,
+		 * and Ctrl/⌘-click opens a new tab. Keep the row's own link cell: it is the way there for
+		 * the keyboard. Only for read-and-open lists — a table whose rows are edited in place
+		 * would navigate away from somebody aiming at a control.
+		 */
+		rowHref?: (row: TData) => string | null | undefined;
+		/** Classes for a row, from its data: a tint for a row that needs attention. */
+		rowClass?: (row: TData) => string | null | undefined;
+		/**
+		 * Labelled figures under the rows, each a row of its own: the label across every column
+		 * but the last, the figure in the last. `strong` for the one that matters. For one figure
+		 * per column, give the columns a `footer` instead.
+		 *
+		 * Never a sum across currencies. A money figure here is one currency's total; a table
+		 * holding birr and dollars gets one line per currency (`sumByCurrency`), or none.
+		 */
+		summary?: { label: string; value: string; strong?: boolean }[];
+		/**
+		 * Remember which columns this browser showed or hid. On by default; `false` for a table
+		 * whose columns should always start from their defaults, or a string to share one memory
+		 * between tables.
+		 */
+		rememberColumns?: boolean | string;
 	};
 
 	let sorting = $state<SortingState>([]);
@@ -118,14 +156,47 @@
 	 * no cell, stays out of the table, and still appears in Filter by and in the
 	 * Columns menu for anybody who does want to see it.
 	 */
-	let columnVisibility = $state<VisibilityState>(
+	const defaultVisibility = $derived<VisibilityState>(
 		Object.fromEntries(
 			columns
 				.filter((column: any) => column.meta?.hidden)
 				.map((column: any) => [column.id ?? column.accessorKey, false])
 		)
 	);
-	let rowSelection = $state<RowSelectionState>({});
+	// svelte-ignore state_referenced_locally
+	let columnVisibility = $state<VisibilityState>(defaultVisibility);
+
+	/** Where this browser remembers the columns; `null` for a table that does not. */
+	const columnMemory = $derived(
+		rememberColumns === false
+			? null
+			: typeof rememberColumns === 'string'
+				? rememberColumns
+				: columnMemoryKey(page.route?.id ?? page.url.pathname, columns)
+	);
+	/*
+	 * Read back from an effect, so the server's render (which has no storage) and the first paint
+	 * agree. A plain `let`, not state: it only stops the same table being re-read when its
+	 * columns array is rebuilt with the same ids.
+	 */
+	let restoredMemory: string | null = null;
+	$effect(() => {
+		const key = columnMemory;
+		if (key === restoredMemory) return;
+		restoredMemory = key;
+		if (key) columnVisibility = readColumnVisibility(key, defaultVisibility);
+	});
+
+	/*
+	 * Rows known only by position start unselected whenever the rows change. Whether rows have
+	 * ids, not which function gives them: an inline `getRowId={(r) => …}` is a new function on
+	 * every render, and that must not wipe the selection.
+	 */
+	const keyedRows = $derived(Boolean(getRowId));
+	let rowSelection = $derived.by<RowSelectionState>(() => {
+		if (!keyedRows) void data;
+		return {};
+	});
 
 	/* ==========================================================================
 	   The empty state
@@ -217,6 +288,9 @@
 			return allColumns;
 		},
 		defaultColumn: { filterFn: facetFilter, minSize: 64 },
+		get getRowId() {
+			return getRowId;
+		},
 		enableColumnResizing: true,
 		columnResizeMode: 'onChange',
 		onColumnSizingChange: (updater) => {
@@ -273,6 +347,7 @@
 			} else {
 				columnVisibility = updater;
 			}
+			if (columnMemory) saveColumnVisibility(columnMemory, columnVisibility, defaultVisibility);
 		},
 		onRowSelectionChange: (updater) => {
 			if (typeof updater === 'function') {
@@ -652,6 +727,43 @@
 	const selectedRows = $derived(table.getSelectedRowModel().rows.map((row) => row.original));
 
 	const clearSelection = () => table.resetRowSelection();
+
+	/* ==========================================================================
+	   Rows that open
+	   ========================================================================== */
+
+	const INTERACTIVE =
+		'a, button, input, select, textarea, label, [role="checkbox"], [role="button"], [role="combobox"]';
+
+	function openRow(event: MouseEvent, row: TData) {
+		const href = rowHref?.(row);
+		if (!href) return;
+		if ((event.target as HTMLElement | null)?.closest(INTERACTIVE)) return;
+		// Selecting text in a row is reading it, not opening it.
+		if (window.getSelection()?.toString()) return;
+		if (event.ctrlKey || event.metaKey || event.button === 1) {
+			window.open(href, '_blank', 'noopener');
+			return;
+		}
+		goto(href);
+	}
+
+	/* ==========================================================================
+	   Alignment and the footer
+
+	   `meta: { align: 'right' }` aligns a column (figures line up by their last
+	   digit) and `meta: { class }` styles its cells. A column with a `footer`
+	   gets a totals row; `summary` adds labelled lines under it.
+	   ========================================================================== */
+
+	function classOf(meta: unknown): string {
+		const m = (meta ?? {}) as { align?: 'left' | 'center' | 'right'; class?: string };
+		const align = m.align === 'right' ? 'text-right' : m.align === 'center' ? 'text-center' : '';
+		return `${align} ${m.class ?? ''}`.trim();
+	}
+
+	const hasFooter = $derived(allColumns.some((column) => column.footer !== undefined));
+	const visibleColumnCount = $derived(table.getVisibleLeafColumns().length);
 </script>
 
 <!-- min-h-0 is required for flex-child overflow -->
@@ -852,9 +964,16 @@
 					<div class="flex flex-col gap-2">
 						{#each table.getRowModel().rows as row (row.id)}
 							{@const parts = cardCells(row)}
+							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions
+							     (the card's own link cell is the keyboard's way in) -->
 							<div
-								class="rounded-lg border bg-card p-3 data-[state=selected]:border-primary data-[state=selected]:bg-primary/5"
+								class="rounded-lg border bg-card p-3 data-[state=selected]:border-primary data-[state=selected]:bg-primary/5 {rowHref?.(
+									row.original
+								)
+									? 'cursor-pointer'
+									: ''} {rowClass?.(row.original) ?? ''}"
 								data-state={row.getIsSelected() && 'selected'}
+								onclick={(event) => openRow(event, row.original)}
 							>
 								<div class="flex items-start gap-2">
 									{#if parts.select}
@@ -917,6 +1036,16 @@
 								{@render nothingHere()}
 							</div>
 						{/each}
+						{#if summary.length}
+							<dl class="flex flex-col gap-1 rounded-lg border bg-muted/60 p-3 text-sm">
+								{#each summary as line, i (i)}
+									<div class="flex justify-between gap-3 {line.strong ? 'font-bold' : ''}">
+										<dt>{line.label}</dt>
+										<dd class="tabular-nums">{line.value}</dd>
+									</div>
+								{/each}
+							</dl>
+						{/if}
 					</div>
 				{:else}
 					<div class="rounded-md border">
@@ -978,12 +1107,18 @@
 							</Table.Header>
 							<Table.Body>
 								{#each table.getRowModel().rows as row (row.id)}
-									<Table.Row data-state={row.getIsSelected() && 'selected'}>
+									<Table.Row
+										data-state={row.getIsSelected() && 'selected'}
+										class="{rowHref?.(row.original) ? 'cursor-pointer' : ''} {rowClass?.(
+											row.original
+										) ?? ''}"
+										onclick={(event: MouseEvent) => openRow(event, row.original)}
+									>
 										{#each row.getVisibleCells() as cell, index (cell.id)}
 											<Table.Cell
 												class="word-break capitalize {index === 1
 													? 'sticky left-0 z-10 bg-background'
-													: ''}"
+													: ''} {classOf(cell.column.columnDef.meta)}"
 											>
 												<FlexRender
 													content={cell.column.columnDef.cell}
@@ -994,12 +1129,43 @@
 									</Table.Row>
 								{:else}
 									<Table.Row class="hover:bg-transparent">
-										<Table.Cell colspan={allColumns.length} class="py-12 text-center">
+										<Table.Cell colspan={visibleColumnCount} class="py-12 text-center">
 											{@render nothingHere()}
 										</Table.Cell>
 									</Table.Row>
 								{/each}
 							</Table.Body>
+							{#if hasFooter || summary.length}
+								<Table.Footer class="bg-muted/60 font-medium">
+									{#each hasFooter ? table.getFooterGroups() : [] as footerGroup (footerGroup.id)}
+										<Table.Row>
+											{#each footerGroup.headers as footer (footer.id)}
+												<Table.Cell
+													colspan={footer.colSpan}
+													class={classOf(footer.column.columnDef.meta)}
+												>
+													{#if !footer.isPlaceholder}
+														<FlexRender
+															content={footer.column.columnDef.footer}
+															context={footer.getContext()}
+														/>
+													{/if}
+												</Table.Cell>
+											{/each}
+										</Table.Row>
+									{/each}
+									{#each summary as line, i (i)}
+										<Table.Row class={line.strong ? 'font-bold' : ''}>
+											{#if visibleColumnCount > 1}
+												<Table.Cell colspan={visibleColumnCount - 1} class="text-right">
+													{line.label}
+												</Table.Cell>
+											{/if}
+											<Table.Cell class="text-right">{line.value}</Table.Cell>
+										</Table.Row>
+									{/each}
+								</Table.Footer>
+							{/if}
 						</Table.Root>
 
 						{#if !serverSide && table.getPageCount() > 1}
