@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { holdSubmit } from '$lib/forms/holdSubmit';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
 	import { CloudUpload as UploadCloud, FileText, Loader, X } from '@lucide/svelte';
@@ -48,6 +49,11 @@
 	let isProcessing = $state(false);
 	let selected: File | null = $state(null);
 	let fileInput: HTMLInputElement | undefined = $state();
+
+	// No save while the image is being compressed: the form would post without it, and say saved.
+	$effect(() => {
+		if (isProcessing) return holdSubmit(fileInput?.form);
+	});
 
 	function assign(file: File) {
 		selected = file;

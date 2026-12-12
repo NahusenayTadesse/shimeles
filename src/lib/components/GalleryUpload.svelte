@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { holdSubmit } from '$lib/forms/holdSubmit';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -47,6 +48,11 @@
 	let isProcessing = $state(false);
 	let pending: File[] = $state([]);
 	let fileInput: HTMLInputElement | undefined = $state();
+
+	// No save while the image is being compressed: the form would post without it, and say saved.
+	$effect(() => {
+		if (isProcessing) return holdSubmit(fileInput?.form);
+	});
 
 	function move(index: number, delta: number) {
 		const next = [...images];
