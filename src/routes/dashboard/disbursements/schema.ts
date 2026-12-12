@@ -1,5 +1,11 @@
 import { z } from 'zod/v4';
-import { flagField, moneyField, optionalIdField, optionalText } from '$lib/server/crud';
+import {
+	flagField,
+	moneyField,
+	optionalFlagField,
+	optionalIdField,
+	optionalText
+} from '$lib/server/crud';
 
 /**
  * A disbursement — the record that proves where a donation actually went.
@@ -19,7 +25,9 @@ export const addSchema = z.object({
 	fundSource: z.enum(['general_fund', 'designated']).default('general_fund'),
 	designationPillarId: optionalIdField,
 	narrative: optionalText(2000),
-	isActive: flagField(true)
+	isActive: flagField(true),
+	/** Ticked to go ahead with a payment against a case that is not approved. See `risk`. */
+	acknowledgeRisk: optionalFlagField()
 });
 
 export const editSchema = addSchema.extend({ id: z.coerce.number() });

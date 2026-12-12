@@ -28,6 +28,7 @@
 	import Errors from '$lib/formComponents/Errors.svelte';
 	import LoadingBtn from '$lib/formComponents/LoadingBtn.svelte';
 	import QuickCreate from '$lib/formComponents/QuickCreate.svelte';
+	import RiskAcknowledgement from '$lib/formComponents/RiskAcknowledgement.svelte';
 	import { Save, Plus, SquarePen } from '@lucide/svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { toast } from 'svelte-sonner';
@@ -71,8 +72,17 @@
 		// Each row renders its own dialog, so they must not share form state.
 		id: formId,
 		onUpdate({ form: result }) {
-			const outcome = result.message as { type?: string; text?: string } | undefined;
+			const outcome = result.message as
+				{ type?: string; text?: string; risk?: boolean } | undefined;
 			if (!outcome?.text) return;
+			// Unusual rather than wrong: say why in the form and ask for the tick (`contentCrud`'s `risk`).
+			if (outcome.risk) {
+				riskWarning = outcome.text;
+				riskAccepted = false;
+				return;
+			}
+			riskWarning = '';
+			riskAccepted = false;
 			if (outcome.type === 'error') {
 				toast.error(outcome.text);
 			} else {
@@ -88,6 +98,8 @@
 	}
 
 	let open = $state(false);
+	let riskWarning = $state('');
+	let riskAccepted = $state(false);
 
 	/* Options made through `create` while this dialog is open, until the page's data catches up. */
 	let made = $state<Record<string, Item[]>>({});
@@ -144,6 +156,11 @@
 					class="flex w-full flex-col gap-2 p-1"
 				>
 					<Errors allErrors={$allErrors} />
+					<RiskAcknowledgement
+						show={Boolean(riskWarning)}
+						message={riskWarning}
+						bind:checked={riskAccepted}
+					/>
 
 					{#if editing}
 						<input type="hidden" name="id" value={$form.id} />

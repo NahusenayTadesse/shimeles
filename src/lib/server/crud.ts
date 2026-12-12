@@ -95,6 +95,19 @@ interface CrudOptions {
 		values: Record<string, any>,
 		context: { event: RequestEvent; access: Access; existing?: Record<string, any> }
 	) => Promise<Record<string, any>> | Record<string, any>;
+	/**
+	 * An entry that is allowed but unusual — money paid against a case nobody approved. Return a
+	 * sentence saying what is unusual, and the write is refused with it until the same form is
+	 * posted again with `acknowledgeRisk` ticked (`RiskAcknowledgement`, which `crud-dialog`
+	 * shows on its own). The sentence goes into the audit row with the write.
+	 *
+	 * The schemas must carry `acknowledgeRisk: optionalFlagField()`, or validation drops the tick.
+	 * Asked on the server every time: the box in the dialog is a courtesy, not the control.
+	 */
+	risk?: (
+		values: Record<string, any>,
+		context: { event: RequestEvent; access: Access; existing?: Record<string, any> }
+	) => Promise<string | null | undefined> | string | null | undefined;
 	/** Cache keys to drop after a write, so the public site picks the edit up. */
 	invalidates?: string[];
 	/**
@@ -117,6 +130,7 @@ export function contentCrud({
 	filter,
 	pillarColumn,
 	beforeWrite,
+	risk,
 	invalidates = [],
 	hardDelete = false
 }: CrudOptions) {
@@ -161,7 +175,7 @@ export function contentCrud({
 	 * shows, given only its id.
 	 */
 	const existingRow = async (id: number): Promise<Record<string, any> | undefined> => {
-		if (!pillarColumn && !beforeWrite) return undefined;
+		if (!pillarColumn && !beforeWrite && !risk) return undefined;
 		const live = supportsSoftDelete ? isNull(table.deletedAt) : undefined;
 		const [row] = await db
 			.select()
@@ -187,12 +201,27 @@ export function contentCrud({
 
 	const dropCaches = () => invalidates.forEach((key) => invalidate(key));
 
+	/**
+	 * The `risk` warning for this write: `{ refuse }` when it has not been acknowledged,
+	 * `{ accepted }` (for the audit row) when it has.
+	 */
+	const checkRisk = async (
+		data: Record<string, any>,
+		context: { event: RequestEvent; access: Access; existing?: Record<string, any> }
+	): Promise<{ refuse?: string; accepted?: string }> => {
+		const warning = risk ? await risk(data, context) : null;
+		if (!warning) return {};
+		return data.acknowledgeRisk === true ? { accepted: warning } : { refuse: warning };
+	};
+
 	/** Turns validated form data into a row, minus anything that must not change. */
 	const toRow = async (data: Record<string, any>, userId?: string) => {
 		// `id` identifies the row; letting it into the SET clause would let a form
 		// rewrite a record's primary key.
 		const values = { ...data };
 		delete values.id;
+		// A confirmation, not a column.
+		delete values.acknowledgeRisk;
 
 		for (const field of fileFields) {
 			const file = values[field];
@@ -262,6 +291,11 @@ export function contentCrud({
 			const data = form.data as FormData;
 			if (pillarName) assertInScope(event, access, data[pillarName]);
 
+			const warned = await checkRisk(data, { event, access });
+			if (warned.refuse) {
+				return message(form, { type: 'warning', text: warned.refuse, risk: true }, { status: 400 });
+			}
+
 			try {
 				let values = await toRow(data, access.userId);
 				if (beforeWrite) {
@@ -275,7 +309,13 @@ export function contentCrud({
 					.returning({ id: table.id });
 
 				dropCaches();
-				audit({ event, action: 'created', entityType: entity, entityId: row?.id });
+				audit({
+					event,
+					action: 'created',
+					entityType: entity,
+					entityId: row?.id,
+					metadata: warned.accepted ? { acknowledgedRisk: warned.accepted } : undefined
+				});
 				// `created` is what lets `QuickCreate` choose the new row in the form that asked for it.
 				return message(form, { type: 'success', text: `${label} added`, created: row?.id });
 			} catch (err) {
@@ -308,6 +348,11 @@ export function contentCrud({
 				assertInScope(event, access, data[pillarName]);
 			}
 
+			const warned = await checkRisk(data, { event, access, existing });
+			if (warned.refuse) {
+				return message(form, { type: 'warning', text: warned.refuse, risk: true }, { status: 400 });
+			}
+
 			try {
 				let values = await toRow(data, access.userId);
 				if (beforeWrite) {
@@ -326,7 +371,10 @@ export function contentCrud({
 					action: 'updated',
 					entityType: entity,
 					entityId: data.id,
-					metadata: { fields: Object.keys(values) }
+					metadata: {
+						fields: Object.keys(values),
+						...(warned.accepted ? { acknowledgedRisk: warned.accepted } : {})
+					}
 				});
 				return message(form, { type: 'success', text: `${label} updated` });
 			} catch (err) {

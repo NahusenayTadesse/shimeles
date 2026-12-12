@@ -1,6 +1,12 @@
 import { and, asc, desc, eq, isNull } from 'drizzle-orm';
 import { contentCrud } from '$lib/server/crud';
-import { beneficiaries, disbursements, formSubmissions, pillars } from '$lib/server/db/schema';
+import {
+	beneficiaries,
+	disbursements,
+	formSubmissions,
+	pillars,
+	statusOptions
+} from '$lib/server/db/schema';
 import { db } from '$lib/server/db';
 import { pillarScope, requirePermission } from '$lib/server/permissions';
 import { addSchema, editSchema } from './schema';
@@ -41,6 +47,36 @@ const crud = contentCrud({
 	 * and the row is written with a null pillar, which is visible to everyone
 	 * and attached to a case the writer cannot open.
 	 */
+	/**
+	 * Paying against a case that has not been approved is allowed — an emergency does not wait
+	 * for a review meeting — but it is asked about, and the answer is in the audit row. Keyed
+	 * off the status's `stage`, not its label, so renaming "Approved" changes nothing here.
+	 */
+	risk: async (values, { existing }) => {
+		if (!values.formSubmissionId) return null;
+		// Editing a payment without moving it to another case is not a new decision.
+		if (existing && Number(existing.formSubmissionId) === Number(values.formSubmissionId))
+			return null;
+
+		const [submission] = await db
+			.select({
+				reference: formSubmissions.referenceNumber,
+				stage: statusOptions.stage,
+				status: statusOptions.label
+			})
+			.from(formSubmissions)
+			.leftJoin(statusOptions, eq(statusOptions.id, formSubmissions.statusId))
+			.where(eq(formSubmissions.id, Number(values.formSubmissionId)))
+			.limit(1);
+
+		if (!submission || submission.stage === 'approved' || submission.stage === 'active') {
+			return null;
+		}
+		return `Case ${submission.reference} is ${
+			submission.status ? `at “${submission.status}”` : 'without a status'
+		}, not approved. The payment will be recorded against it all the same.`;
+	},
+
 	beforeWrite: async (values) => {
 		if (!values.formSubmissionId) return values;
 

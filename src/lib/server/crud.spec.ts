@@ -103,3 +103,53 @@ describe('contentCrud reorder', () => {
 		expect(loaded.reorderable).toBe(true);
 	});
 });
+
+describe('contentCrud risk', async () => {
+	const { optionalFlagField } = await import('$lib/forms/fields');
+	const risky = contentCrud({
+		table: things as never,
+		label: 'Thing',
+		addSchema: z.object({ name: z.string(), acknowledgeRisk: optionalFlagField() }),
+		editSchema: z.object({ id: z.number(), name: z.string() }),
+		permission: 'settings.manage' as never,
+		entity: 'pillar',
+		risk: (values) => (values.name === 'risky' ? 'This one is unusual.' : null)
+	});
+
+	function add(fields: Record<string, string>) {
+		const body = new FormData();
+		for (const [key, value] of Object.entries(fields)) body.set(key, value);
+		return risky.actions.add({
+			request: new Request('http://localhost/?/add', { method: 'POST', body })
+		} as unknown as RequestEvent) as Promise<{ status?: number; data?: { form?: unknown } }>;
+	}
+
+	const names = () =>
+		testDb
+			.select({ name: things.name })
+			.from(things)
+			.all()
+			.map((row) => row.name);
+
+	it('lets an ordinary entry through without asking', async () => {
+		await add({ name: 'plain' });
+		expect(names()).toContain('plain');
+	});
+
+	it('refuses an unusual entry until it is acknowledged, then audits the warning', async () => {
+		const refused = await add({ name: 'risky' });
+		expect(refused.status).toBe(400);
+		expect(names()).not.toContain('risky');
+
+		// A posted "false" is not a tick.
+		expect((await add({ name: 'risky', acknowledgeRisk: 'false' })).status).toBe(400);
+		expect(names()).not.toContain('risky');
+
+		await add({ name: 'risky', acknowledgeRisk: 'true' });
+		expect(names()).toContain('risky');
+		expect(audited.at(-1)).toMatchObject({
+			action: 'created',
+			metadata: { acknowledgedRisk: 'This one is unusual.' }
+		});
+	});
+});
