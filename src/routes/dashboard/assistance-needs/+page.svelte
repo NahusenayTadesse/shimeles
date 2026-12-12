@@ -15,7 +15,21 @@
 	const fields: CrudField[] = $derived([
 		{ name: 'name', label: 'What they can ask for', required: true },
 		{ name: 'slug', label: 'Slug', required: true, placeholder: 'school-fees' },
-		{ name: 'categoryId', label: 'Shown under', type: 'select', items: categoryItems },
+		{
+			name: 'categoryId',
+			label: 'Shown under',
+			type: 'select',
+			items: categoryItems,
+			create: {
+				title: 'New group',
+				action: '/dashboard/assistance-needs/categories?/add',
+				form: data.categoryForm,
+				fields: [
+					{ name: 'name', label: 'Group name', required: true },
+					{ name: 'slug', label: 'Slug', required: true, placeholder: 'education' }
+				]
+			}
+		},
 		{
 			name: 'pillarId',
 			label: 'Routes to programme',

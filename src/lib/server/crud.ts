@@ -276,7 +276,8 @@ export function contentCrud({
 
 				dropCaches();
 				audit({ event, action: 'created', entityType: entity, entityId: row?.id });
-				return message(form, { type: 'success', text: `${label} added` });
+				// `created` is what lets `QuickCreate` choose the new row in the form that asked for it.
+				return message(form, { type: 'success', text: `${label} added`, created: row?.id });
 			} catch (err) {
 				console.error(`Failed to add ${label}:`, err);
 				return message(form, { type: 'error', text: `Could not add ${label}` }, { status: 500 });

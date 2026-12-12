@@ -1,5 +1,6 @@
 <script lang="ts" module>
 	import type { Item } from '$lib/global.svelte';
+	import type { QuickCreateConfig } from '$lib/formComponents/QuickCreate.svelte';
 
 	/** Declarative description of one form control, rendered through InputComp. */
 	export type CrudField = {
@@ -11,6 +12,11 @@
 		placeholder?: string;
 		rows?: number;
 		items?: Item[];
+		/**
+		 * A select whose options are another list's rows can add one without leaving: a "New …"
+		 * button under it opens that list's add form, and the new row is chosen here.
+		 */
+		create?: QuickCreateConfig;
 	};
 </script>
 
@@ -21,6 +27,7 @@
 	import InputComp from '$lib/formComponents/InputComp.svelte';
 	import Errors from '$lib/formComponents/Errors.svelte';
 	import LoadingBtn from '$lib/formComponents/LoadingBtn.svelte';
+	import QuickCreate from '$lib/formComponents/QuickCreate.svelte';
 	import { Save, Plus, SquarePen } from '@lucide/svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { toast } from 'svelte-sonner';
@@ -81,6 +88,23 @@
 	}
 
 	let open = $state(false);
+
+	/* Options made through `create` while this dialog is open, until the page's data catches up. */
+	let made = $state<Record<string, Item[]>>({});
+	const quick: Record<string, QuickCreate> = {};
+
+	const itemsOf = (field: CrudField) => {
+		const items = field.items ?? [];
+		const known = new Set(items.map((item) => String(item.value)));
+		return [...items, ...(made[field.name] ?? []).filter((item) => !known.has(String(item.value)))];
+	};
+
+	async function createFor(field: CrudField) {
+		const item = await quick[field.name]?.open();
+		if (!item) return;
+		made = { ...made, [field.name]: [...(made[field.name] ?? []), item] };
+		$form[field.name] = item.value;
+	}
 </script>
 
 <Dialog.Root bind:open>
@@ -136,9 +160,21 @@
 							required={field.required ?? false}
 							placeholder={field.placeholder ?? ''}
 							rows={field.rows ?? 5}
-							items={field.items ?? []}
+							items={itemsOf(field)}
 							image={existing[field.name] ?? ''}
 						/>
+						{#if field.create}
+							<Button
+								type="button"
+								variant="link"
+								size="sm"
+								class="-mt-1 h-auto self-start p-0 text-xs"
+								onclick={() => createFor(field)}
+							>
+								<Plus class="size-3" />
+								{field.create.title}
+							</Button>
+						{/if}
 					{/each}
 
 					<Button type="submit" form={formId} class="mt-4">
@@ -151,5 +187,10 @@
 				</form>
 			</div>
 		</ScrollArea>
+
+		<!-- Outside the form above: a form cannot hold another. -->
+		{#each fields.filter((field) => field.create) as field (field.name)}
+			<QuickCreate bind:this={quick[field.name]} config={field.create!} />
+		{/each}
 	</Dialog.Content>
 </Dialog.Root>

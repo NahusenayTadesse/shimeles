@@ -11,7 +11,21 @@
 	const fields: CrudField[] = $derived([
 		{ name: 'name', label: 'Skill', required: true },
 		{ name: 'slug', label: 'Slug', required: true, placeholder: 'hospital-companionship' },
-		{ name: 'categoryId', label: 'Group it appears under', type: 'select', items: categoryItems },
+		{
+			name: 'categoryId',
+			label: 'Group it appears under',
+			type: 'select',
+			items: categoryItems,
+			create: {
+				title: 'New group',
+				action: '/dashboard/volunteer-skills/categories?/add',
+				form: data.categoryForm,
+				fields: [
+					{ name: 'name', label: 'Group name', required: true },
+					{ name: 'slug', label: 'Slug', required: true, placeholder: 'care-and-companionship' }
+				]
+			}
+		},
 		{
 			name: 'hint',
 			label: 'Hint shown under it on the form',
