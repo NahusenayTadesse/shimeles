@@ -3,7 +3,7 @@
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { buttonVariants } from '$lib/components/ui/button/index.js';
 	import { Search as SearchIcon } from '@lucide/svelte';
-	import { dashboardSections } from '$lib/dashboard/nav';
+	import { appUrl, dashboardSections } from '$lib/dashboard/nav';
 	import type { Permission } from '$lib/permissions';
 
 	/**
@@ -38,18 +38,22 @@
 			// Each page remembers the part of the dashboard it is in, so the palette can group by
 			// it — and so typing "money" finds Donations, Pledges and the rest.
 			const app = section.section ?? 'Dashboard';
-			return section.items
-				.filter((item) => has(item.permission))
-				.flatMap((item) =>
-					item.items
-						? [
-								{ label: item.title, path: item.url, app },
-								...item.items
-									.filter((sub) => has(sub.permission) && sub.url !== item.url)
-									.map((sub) => ({ label: sub.title, path: sub.url, app }))
-							]
-						: [{ label: item.title, path: item.url, app }]
-				);
+			// The app's own page first, so "money" offers the Money page itself.
+			const own = section.id ? [{ label: app, path: appUrl(section.id), app }] : [];
+			return own.concat(
+				section.items
+					.filter((item) => has(item.permission))
+					.flatMap((item) =>
+						item.items
+							? [
+									{ label: item.title, path: item.url, app },
+									...item.items
+										.filter((sub) => has(sub.permission) && sub.url !== item.url)
+										.map((sub) => ({ label: sub.title, path: sub.url, app }))
+								]
+							: [{ label: item.title, path: item.url, app }]
+					)
+			);
 		})
 	);
 

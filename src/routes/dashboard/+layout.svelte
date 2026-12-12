@@ -16,7 +16,7 @@
 </svelte:head>
 
 <Sidebar.Provider>
-	<AppSidebar permissions={data.access.permissions} counts={data.counts} />
+	<AppSidebar permissions={data.access.permissions} counts={data.counts} tasks={data.tasks} />
 	<main class="w-full min-w-0 px-2">
 		<!--
 			Sticky at every width, not floating above the page below phone size.

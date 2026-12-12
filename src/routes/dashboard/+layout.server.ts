@@ -9,6 +9,7 @@ import {
 	volunteerApplications
 } from '$lib/server/db/schema';
 import { requireUser, pillarScope } from '$lib/server/permissions';
+import { appTasks } from '$lib/server/appTasks';
 import type { LayoutServerLoad } from './$types';
 
 /**
@@ -114,6 +115,14 @@ export const load: LayoutServerLoad = async (event) => {
 				.then((rows) => rows[0]?.createdAt?.getTime() ?? null)
 		: null;
 
+	const counts = {
+		newApplications: applications,
+		newVolunteers: volunteers,
+		newMessages: messages,
+		pendingDonations,
+		newInKind
+	};
+
 	return {
 		access: {
 			userId: access.userId,
@@ -123,13 +132,9 @@ export const load: LayoutServerLoad = async (event) => {
 			permissions: [...access.permissions],
 			pillarIds: access.pillarIds
 		},
-		counts: {
-			newApplications: applications,
-			newVolunteers: volunteers,
-			newMessages: messages,
-			pendingDonations,
-			newInKind
-		},
+		counts,
+		// What is waiting in each app: the tiles, the sidebar, the app pages and Overview's queue.
+		tasks: await appTasks(access, counts),
 		lastBackupAt
 	};
 };

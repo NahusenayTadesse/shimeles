@@ -3,7 +3,9 @@
 	import { useSidebar } from '$lib/components/ui/sidebar/index.js';
 	import type { ComponentProps } from 'svelte';
 	import NavMain from './NavMain.svelte';
-	import { dashboardApps, visibleSections } from '$lib/dashboard/nav';
+	import { page } from '$app/state';
+	import { dashboardApps, sidebarSections, visibleSections } from '$lib/dashboard/nav';
+	import { appBadges, type AppTasks } from '$lib/dashboard/app-tasks';
 	import AppSwitcher from '$lib/dashboard/app-switcher.svelte';
 	import type { Permission } from '$lib/permissions';
 
@@ -20,14 +22,22 @@
 	let {
 		permissions = [],
 		counts = {},
+		tasks = {},
 		...restProps
 	}: ComponentProps<typeof Sidebar.Root> & {
 		permissions?: Permission[];
 		counts?: Record<string, number>;
+		tasks?: AppTasks;
 	} = $props();
 
 	const visible = $derived(visibleSections(counts, permissions));
 	const apps = $derived(dashboardApps(visible));
+	const badges = $derived(appBadges(tasks));
+	/*
+	 * Inside an app, its screens alone — the switcher above reaches the others, as in the
+	 * stock-management dashboard. Elsewhere, Overview and Impact and then the apps.
+	 */
+	const shown = $derived(sidebarSections(visible, page.url.pathname, badges));
 
 	const sidebar = useSidebar();
 	const closeSidebar = () => {
@@ -48,11 +58,11 @@
 					>Foundation</span
 				>
 			</a>
-			<div class="mt-3"><AppSwitcher {apps} onnavigate={closeSidebar} /></div>
+			<div class="mt-3"><AppSwitcher {apps} {badges} onnavigate={closeSidebar} /></div>
 		</div>
 
 		<div class="flex-1 py-2">
-			<NavMain {closeSidebar} sections={visible} />
+			<NavMain {closeSidebar} sections={shown} />
 		</div>
 	</Sidebar.Content>
 </Sidebar.Root>

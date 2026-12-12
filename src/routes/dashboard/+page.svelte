@@ -8,10 +8,7 @@
 	import {
 		ArrowRight,
 		ClipboardList,
-		HandHeart,
 		HeartHandshake,
-		Package,
-		ScrollText,
 		ShieldAlert,
 		Wallet
 	} from '@lucide/svelte';
@@ -19,6 +16,8 @@
 	import type { Permission } from '$lib/permissions';
 	import { formatDate } from '$lib/dates';
 	import AppLauncher from '$lib/dashboard/app-launcher.svelte';
+	import AppIcon from '$lib/dashboard/app-icon.svelte';
+	import { appBadges } from '$lib/dashboard/app-tasks';
 	import { dashboardApps, visibleSections } from '$lib/dashboard/nav';
 
 	let { data } = $props();
@@ -35,57 +34,15 @@
 	const fmtDate = (value: Date | string | null) => formatDate(value, '');
 
 	/**
-	 * What is waiting on the person reading this.
-	 *
-	 * Built from the counts the layout already fetches for the sidebar badges,
-	 * so the queue costs nothing and can never disagree with them. Every line
-	 * links to the list already narrowed to what it is counting — the point is
-	 * to arrive at the work, not at a screen where you then have to find it.
+	 * What is waiting on the person reading this: every app's tasks, from the one list the
+	 * layout builds (`appTasks`). The tiles above, the sidebar and each app's page read the same
+	 * list, so no two of them can disagree. Every line links to the list already narrowed to
+	 * what it is counting — the point is to arrive at the work, not at a screen where you then
+	 * have to find it.
 	 */
+	const badges = $derived(appBadges(data.tasks ?? {}));
 	const queue = $derived(
-		[
-			has('submissions.read') && {
-				count: data.counts?.newApplications ?? 0,
-				label: 'new applications nobody has opened',
-				href: '/dashboard/applications',
-				icon: ClipboardList
-			},
-			has('volunteers.read') && {
-				count: data.counts?.newVolunteers ?? 0,
-				label: 'new volunteers nobody has opened',
-				href: '/dashboard/volunteers',
-				icon: HandHeart
-			},
-			has('volunteers.read') && {
-				count: data.volunteersAwaitingSafeguarding,
-				label: 'volunteers who cannot be approved until their checklist is done',
-				href: '/dashboard/volunteers?blocked=1',
-				icon: ShieldAlert
-			},
-			has('submissions.read') && {
-				count: data.counts?.newMessages ?? 0,
-				label: 'unread messages',
-				href: '/dashboard/messages?unread=1',
-				icon: ScrollText
-			},
-			has('donations.read') && {
-				count: data.counts?.pendingDonations ?? 0,
-				label: 'transfers waiting to be matched to a donor',
-				href: '/dashboard/donations',
-				icon: Wallet
-			},
-			has('inkind.read') && {
-				count: data.counts?.newInKind ?? 0,
-				label: 'offers of goods nobody has answered',
-				href: '/dashboard/in-kind',
-				icon: Package
-			}
-		].filter((row) => row && row.count > 0) as {
-			count: number;
-			label: string;
-			href: string;
-			icon: any;
-		}[]
+		apps.flatMap((app) => (data.tasks?.[app.id] ?? []).map((task) => ({ ...task, app })))
 	);
 </script>
 
@@ -103,7 +60,7 @@
 		</p>
 	</div>
 
-	<AppLauncher {apps} />
+	<AppLauncher {apps} {badges} />
 
 	<!--
 		The queue comes before the totals. A number tells you how things stand;
@@ -114,14 +71,14 @@
 		<h2 class="font-heading text-lg font-semibold">Waiting on you</h2>
 		{#if queue.length}
 			<div class="mt-3 flex flex-col divide-y">
-				{#each queue as row (row.href)}
+				{#each queue as row (row.href + row.title)}
 					<a
 						href={row.href}
 						class="group flex items-center gap-3 py-2.5 no-underline transition-colors hover:bg-muted/50"
 					>
-						<row.icon class="size-4 shrink-0 text-muted-foreground" />
+						<AppIcon app={row.app} size="sm" />
 						<span class="font-heading text-lg font-semibold tabular-nums">{row.count}</span>
-						<span class="min-w-0 flex-1 text-sm text-muted-foreground">{row.label}</span>
+						<span class="min-w-0 flex-1 text-sm text-muted-foreground">{row.title}</span>
 						<ArrowRight
 							class="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100"
 						/>

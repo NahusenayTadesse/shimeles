@@ -3,13 +3,18 @@
 	import * as Popover from '$lib/components/ui/popover/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { page } from '$app/state';
+	import AppIcon from './app-icon.svelte';
 	import { currentApp, type DashboardApp } from './nav';
 
 	/**
-	 * Which part of the dashboard this is, and a grid of the others to jump to — from a donation
-	 * straight to the case board without scrolling the sidebar past Website and System.
+	 * The top of the sidebar: which app this is, and a grid of the others to jump to — straight
+	 * from one app to another, without a stop on Overview.
 	 */
-	let { apps, onnavigate }: { apps: DashboardApp[]; onnavigate?: () => void } = $props();
+	let {
+		apps,
+		badges = {},
+		onnavigate
+	}: { apps: DashboardApp[]; badges?: Record<string, number>; onnavigate?: () => void } = $props();
 
 	let open = $state(false);
 	const here = $derived(currentApp(apps, page.url.pathname));
@@ -20,7 +25,7 @@
 	}
 </script>
 
-{#if apps.length > 1}
+{#if apps.length}
 	<div class="flex items-center gap-2">
 		<Popover.Root bind:open>
 			<Popover.Trigger>
@@ -30,8 +35,8 @@
 						variant="outline"
 						size="icon"
 						class="size-8 shrink-0"
-						title="All parts of the dashboard"
-						aria-label="All parts of the dashboard"
+						title="All apps"
+						aria-label="All apps"
 					>
 						<LayoutGrid class="size-4" />
 					</Button>
@@ -40,30 +45,40 @@
 			<Popover.Content align="start" class="w-72 p-2">
 				<div class="grid grid-cols-2 gap-1">
 					{#each apps as app (app.id)}
+						{@const waiting = badges[app.id] ?? 0}
 						<a
 							href={app.entry}
 							onclick={go}
 							aria-current={here?.id === app.id ? 'page' : undefined}
-							class="relative flex flex-col items-center gap-1.5 rounded-md p-3 text-center text-xs font-medium hover:bg-accent focus-visible:bg-accent focus-visible:outline-none aria-[current=page]:bg-primary/10"
+							class="relative flex flex-col items-center gap-1.5 rounded-md p-3 text-center text-xs font-medium hover:bg-accent focus-visible:bg-accent focus-visible:outline-none aria-[current=page]:bg-accent"
 						>
-							{#if app.icon}<app.icon class="size-5 text-primary" />{/if}
+							<AppIcon {app} size="md" />
 							{app.title}
-							{#if app.badge > 0}
+							{#if waiting > 0}
 								<span
 									class="absolute top-1 right-1 min-w-5 rounded-full bg-destructive px-1 text-[10px] text-white tabular-nums"
-									>{app.badge > 99 ? '99+' : app.badge}</span
+									>{waiting > 99 ? '99+' : waiting}</span
 								>
 							{/if}
 						</a>
 					{/each}
 				</div>
 				<Button href="/dashboard" variant="ghost" size="sm" class="mt-1 w-full" onclick={go}>
-					Overview
+					All apps
 				</Button>
 			</Popover.Content>
 		</Popover.Root>
-		<span class="truncate text-xs font-medium text-sidebar-foreground/80">
-			{here?.title ?? 'Overview'}
-		</span>
+		{#if here}
+			<a
+				href={here.entry}
+				onclick={onnavigate}
+				class="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 hover:bg-sidebar-accent"
+			>
+				<AppIcon app={here} size="sm" />
+				<span class="truncate text-sm font-semibold text-sidebar-foreground">{here.title}</span>
+			</a>
+		{:else}
+			<span class="truncate text-sm font-semibold text-sidebar-foreground">Apps</span>
+		{/if}
 	</div>
 {/if}
