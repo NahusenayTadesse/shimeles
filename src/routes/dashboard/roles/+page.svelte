@@ -1,6 +1,7 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Lock } from '@lucide/svelte';
 
@@ -18,25 +19,17 @@
 	}
 </script>
 
-<svelte:head><title>Roles · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Roles</h1>
-		<p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-			What each role can reach. Assign a role to somebody on the Users screen.
-		</p>
-	</div>
+	<PageHeader
+		title="Roles"
+		description="What each role can reach. Assign a role to somebody on the Users screen."
+	/>
 
-	<Alert.Root>
-		<Lock class="size-4" />
-		<Alert.Title>These are set in code, on purpose</Alert.Title>
-		<Alert.Description>
-			Almost everything else in this system is editable from the dashboard. Permission sets are the
-			deliberate exception: they are an access-control decision, and this system holds medical and
-			mental-health-adjacent data. Changing one is a developer task with a migration behind it.
-		</Alert.Description>
-	</Alert.Root>
+	<Notice tone="info" title="These are set in code, on purpose" icon={Lock}>
+		Almost everything else in this system is editable from the dashboard. Permission sets are the
+		deliberate exception: they are an access-control decision, and this system holds medical and
+		mental-health-adjacent data. Changing one is a developer task with a migration behind it.
+	</Notice>
 
 	<div class="grid gap-4 md:grid-cols-2">
 		{#each data.roles as role (role.id)}

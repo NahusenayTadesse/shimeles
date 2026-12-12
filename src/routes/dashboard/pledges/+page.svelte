@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import { toast } from 'svelte-sonner';
 	import DataTable from '$lib/components/Table/data-table.svelte';
 	import BadgeCell from '$lib/dashboard/badge-cell.svelte';
@@ -79,17 +80,11 @@
 	];
 </script>
 
-<svelte:head><title>Recurring pledges · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Recurring pledges</h1>
-		<p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-			Bank transfers in Ethiopia cannot be charged automatically, so a monthly donor is somebody who
-			gets a reminder and makes a transfer. Sending a reminder also opens the donation, so the
-			transfer has a reference to match against when it arrives.
-		</p>
-	</div>
+	<PageHeader
+		title="Recurring pledges"
+		description="Bank transfers in Ethiopia cannot be charged automatically, so a monthly donor is somebody who gets a reminder and makes a transfer. Sending a reminder also opens the donation, so the transfer has a reference to match against when it arrives."
+	/>
 
 	{#key data.rows}
 		<DataTable

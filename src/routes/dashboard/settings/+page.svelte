@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '$lib/components/ui/card/index.js';
@@ -31,17 +32,11 @@
 	});
 </script>
 
-<svelte:head><title>Site settings · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Site settings</h1>
-		<p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-			Everything global on the public site: contact details, social links, bank details, homepage
-			copy. This screen builds itself from the settings that exist, so a new setting appears here
-			the moment it is added, with no developer involved.
-		</p>
-	</div>
+	<PageHeader
+		title="Site settings"
+		description="Everything global on the public site: contact details, social links, bank details, homepage copy. This screen builds itself from the settings that exist, so a new setting appears here the moment it is added, with no developer involved."
+	/>
 
 	<Tabs.Root bind:value={active}>
 		<Tabs.List class="flex-wrap">

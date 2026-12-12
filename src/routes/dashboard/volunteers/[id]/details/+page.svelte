@@ -1,8 +1,8 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import Errors from '$lib/formComponents/Errors.svelte';
@@ -87,19 +87,15 @@
 	{/if}
 
 	{#if data.locked.credentials || data.locked.references}
-		<Alert.Root>
-			<ShieldCheck class="size-4" />
-			<Alert.Title>Some rows here are not yours to overwrite</Alert.Title>
-			<Alert.Description>
-				{data.locked.credentials
-					? `${data.locked.credentials} credential${data.locked.credentials > 1 ? 's have' : ' has'} been verified`
-					: ''}{data.locked.credentials && data.locked.references ? ' and ' : ''}{data.locked
-					.references
-					? `${data.locked.references} reference${data.locked.references > 1 ? 's have' : ' has'} been contacted`
-					: ''}. Those rows stay as they are whatever is saved here — the approval gate reads them,
-				and a re-save must not quietly reset it. Change an outcome on the volunteer's file instead.
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="info" title="Some rows here are not yours to overwrite" icon={ShieldCheck}>
+			{data.locked.credentials
+				? `${data.locked.credentials} credential${data.locked.credentials > 1 ? 's have' : ' has'} been verified`
+				: ''}{data.locked.credentials && data.locked.references ? ' and ' : ''}{data.locked
+				.references
+				? `${data.locked.references} reference${data.locked.references > 1 ? 's have' : ' has'} been contacted`
+				: ''}. Those rows stay as they are whatever is saved here — the approval gate reads them,
+			and a re-save must not quietly reset it. Change an outcome on the volunteer's file instead.
+		</Notice>
 	{/if}
 
 	<form method="post" action="?/save" use:enhance class="flex flex-col gap-4">

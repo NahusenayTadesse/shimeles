@@ -1,9 +1,9 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import ActionNote from '$lib/dashboard/action-note.svelte';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
@@ -187,53 +187,37 @@
 	</div>
 
 	{#if o.hasRestrictedItems}
-		<Alert.Root variant="destructive">
-			<TriangleAlert class="size-4" />
-			<Alert.Title>The donor flagged restricted items</Alert.Title>
-			<Alert.Description>
-				{o.restrictedItemsNote ?? 'No detail given. Ask before accepting.'}
-				<span class="mt-1 block">
-					Medicine and powered equipment carry rules. Check before this is accepted, not after it is
-					in the store room.
-				</span>
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="warning" title="The donor flagged restricted items" icon={TriangleAlert}>
+			{o.restrictedItemsNote ?? 'No detail given. Ask before accepting.'}
+			<span class="mt-1 block">
+				Medicine and powered equipment carry rules. Check before this is accepted, not after it is
+				in the store room.
+			</span>
+		</Notice>
 	{/if}
 
 	{#if overdue}
-		<Alert.Root variant="destructive">
-			<CalendarClock class="size-4" />
-			<Alert.Title>This collection is overdue</Alert.Title>
-			<Alert.Description>
-				Booked for {fmtDay(o.scheduledFor)}. The donor is still holding on to it.
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="danger" title="This collection is overdue" icon={CalendarClock}>
+			Booked for {fmtDay(o.scheduledFor)}. The donor is still holding on to it.
+		</Notice>
 	{/if}
 
 	{#if expiringLines.length && o.status !== 'distributed'}
-		<Alert.Root>
-			<TriangleAlert class="size-4" />
-			<Alert.Title>Something here has a use-by date</Alert.Title>
-			<Alert.Description>
-				{#each expiringLines as line (line.id)}
-					<span class="block">{line.description}, use by {fmt(line.expiresOn)}</span>
-				{/each}
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="warning" title="Something here has a use-by date" icon={TriangleAlert}>
+			{#each expiringLines as line (line.id)}
+				<span class="block">{line.description}, use by {fmt(line.expiresOn)}</span>
+			{/each}
+		</Notice>
 	{/if}
 
 	{#if pausedLines.length && (o.status === 'offered' || o.status === 'under_review')}
-		<Alert.Root>
-			<Ban class="size-4" />
-			<Alert.Title>We are not taking some of this at the moment</Alert.Title>
-			<Alert.Description>
-				{#each pausedLines as line (line.id)}
-					<span class="block">
-						{line.description}: {line.categoryName} is paused on the gift categories screen.
-					</span>
-				{/each}
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="warning" title="We are not taking some of this at the moment" icon={Ban}>
+			{#each pausedLines as line (line.id)}
+				<span class="block">
+					{line.description}: {line.categoryName} is paused on the gift categories screen.
+				</span>
+			{/each}
+		</Notice>
 	{/if}
 
 	<!-- ==================== What happens next ====================

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
-	import { ScrollArea } from '$lib/components/ui/scroll-area/index.js';
+	import Board from '$lib/components/Board.svelte';
 	import DataTable from '$lib/components/Table/data-table.svelte';
 	import FilterBar from '$lib/dashboard/filter-bar.svelte';
 	import SelectComp from '$lib/formComponents/SelectComp.svelte';
@@ -38,14 +38,22 @@
 
 	const untriagedCount = $derived(data.rows.filter((row) => !row.pillarId).length);
 
-	const boardColumns = $derived(
-		data.statuses.map((status) => ({
-			...status,
-			cards: data.rows.filter((row) => row.statusId === status.id)
-		}))
+	/** One column per status, plus "No status" only when something is in it. */
+	const boardColumns = $derived.by(() => {
+		const columns = data.statuses.map((status) => ({
+			key: String(status.id),
+			title: status.label,
+			items: sortCards(data.rows.filter((row) => row.statusId === status.id))
+		}));
+		const unassigned = data.rows.filter((row) => row.statusId == null);
+		if (unassigned.length) {
+			columns.push({ key: 'none', title: 'No status', items: sortCards(unassigned) });
+		}
+		return columns;
+	});
+	const columnColor = $derived(
+		new Map(data.statuses.map((status) => [String(status.id), status.color]))
 	);
-
-	const unassigned = $derived(data.rows.filter((row) => row.statusId == null));
 
 	const priorityRank: Record<string, number> = {
 		urgent: 0,
@@ -248,73 +256,40 @@
 		     runs through the server-side transition function (which writes a case
 		     note and an audit row), and a drag that silently skipped that would
 		     leave a case file with gaps in its history. -->
-		<ScrollArea orientation="horizontal" class="w-full pb-4">
-			<div class="flex min-w-max gap-3">
-				{#each boardColumns as column (column.id)}
-					<div class="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-muted/40 p-3">
-						<div class="flex items-center justify-between gap-2">
-							<StatusBadge label={column.label} color={column.color} />
-							<span class="text-xs font-medium text-muted-foreground">{column.cards.length}</span>
-						</div>
-
-						<div class="flex flex-col gap-2">
-							{#each sortCards(column.cards) as card (card.id)}
-								<a
-									href={`/dashboard/applications/${card.id}`}
-									class={cn(
-										'flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-sm transition-shadow hover:shadow-md',
-										!card.isRead && 'border-primary/40'
-									)}
-								>
-									<div class="flex items-center justify-between gap-2">
-										<span class="font-mono text-[10px] text-muted-foreground">{card.reference}</span
-										>
-										{#if card.priority === 'urgent' || card.priority === 'high'}
-											<Badge variant="destructive" class="h-4 px-1.5 text-[10px] capitalize">
-												{card.priority}
-											</Badge>
-										{:else if card.priority === 'deferred'}
-											<Badge variant="outline" class="h-4 px-1.5 text-[10px]">Deferred</Badge>
-										{/if}
-									</div>
-									<span class="font-medium">{card.name || 'Anonymous'}</span>
-									<div
-										class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"
-									>
-										{#if card.pillarName}<span>{card.pillarName}</span>{/if}
-										<span>·</span>
-										<span>{fmtDate(card.createdAt)}</span>
-										{#if card.reviewerName}
-											<span>·</span><span>{card.reviewerName}</span>
-										{/if}
-									</div>
-								</a>
-							{:else}
-								<p class="py-6 text-center text-xs text-muted-foreground">Nothing here</p>
-							{/each}
-						</div>
+		<Board columns={boardColumns} minColumnWidth="18rem">
+			{#snippet heading(column)}
+				<StatusBadge label={column.title} color={columnColor.get(column.key) ?? 'slate'} />
+			{/snippet}
+			{#snippet card(card)}
+				<a
+					href={`/dashboard/applications/${card.id}`}
+					class={cn(
+						'flex flex-col gap-1.5 rounded-lg border bg-card p-3 text-sm transition-shadow hover:shadow-md',
+						!card.isRead && 'border-primary/40'
+					)}
+				>
+					<div class="flex items-center justify-between gap-2">
+						<span class="font-mono text-[10px] text-muted-foreground">{card.reference}</span>
+						{#if card.priority === 'urgent' || card.priority === 'high'}
+							<Badge variant="destructive" class="h-4 px-1.5 text-[10px] capitalize">
+								{card.priority}
+							</Badge>
+						{:else if card.priority === 'deferred'}
+							<Badge variant="outline" class="h-4 px-1.5 text-[10px]">Deferred</Badge>
+						{/if}
 					</div>
-				{/each}
-
-				{#if unassigned.length}
-					<div class="flex w-72 shrink-0 flex-col gap-2 rounded-xl bg-muted/40 p-3">
-						<div class="flex items-center justify-between gap-2">
-							<StatusBadge label="No status" color="slate" />
-							<span class="text-xs font-medium text-muted-foreground">{unassigned.length}</span>
-						</div>
-						{#each unassigned as card (card.id)}
-							<a
-								href={`/dashboard/applications/${card.id}`}
-								class="flex flex-col gap-1 rounded-lg border bg-card p-3 text-sm hover:shadow-md"
-							>
-								<span class="font-mono text-[10px] text-muted-foreground">{card.reference}</span>
-								<span class="font-medium">{card.name || 'Anonymous'}</span>
-							</a>
-						{/each}
+					<span class="font-medium">{card.name || 'Anonymous'}</span>
+					<div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+						{#if card.pillarName}<span>{card.pillarName}</span>{/if}
+						<span>·</span>
+						<span>{fmtDate(card.createdAt)}</span>
+						{#if card.reviewerName}
+							<span>·</span><span>{card.reviewerName}</span>
+						{/if}
 					</div>
-				{/if}
-			</div>
-		</ScrollArea>
+				</a>
+			{/snippet}
+		</Board>
 	{:else}
 		{#key data.rows}
 			{#if selectedRows.length}

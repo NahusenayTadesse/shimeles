@@ -1,8 +1,9 @@
 <script lang="ts">
+	import ConfirmAction from '$lib/components/ConfirmAction.svelte';
+	import Notice from '$lib/components/Notice.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
@@ -297,20 +298,23 @@
 					</div>
 				</dl>
 
-				<Alert.Root class="mt-4">
-					<Link2Off class="size-4" />
-					<Alert.Title>Sent it to the wrong person?</Alert.Title>
-					<Alert.Description>
-						A new link makes the old one meaningless. Switching the link off only closes it — the
-						address still works again the moment you switch it back on.
-					</Alert.Description>
-				</Alert.Root>
+				<Notice tone="info" title="Sent it to the wrong person?" icon={Link2Off} class="mt-4">
+					A new link makes the old one meaningless. Switching the link off only closes it — the
+					address still works again the moment you switch it back on.
+				</Notice>
 
-				<form method="post" action="?/regenerate" use:enhance class="mt-3">
-					<Button type="submit" variant="outline" size="sm" class="w-full">
-						<RefreshCw class="size-4" /> Make a new link
-					</Button>
-				</form>
+				<div class="mt-3">
+					<ConfirmAction
+						action="?/regenerate"
+						label="Make a new link"
+						title="Make a new link?"
+						description="The link already sent stops working, for good. Send the new one to the volunteer afterwards."
+						icon={RefreshCw}
+						variant="outline"
+						size="sm"
+						triggerClass="w-full"
+					/>
+				</div>
 			</Card.Root>
 
 			<Card.Root class="p-6">

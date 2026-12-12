@@ -1,9 +1,9 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import LoadingBtn from '$lib/formComponents/LoadingBtn.svelte';
 	import Errors from '$lib/formComponents/Errors.svelte';
 	import InputComp from '$lib/formComponents/InputComp.svelte';
@@ -85,14 +85,11 @@
 				placeholder="Sign out everywhere else"
 			/>
 
-			<Alert.Root>
-				<ShieldCheck class="size-4" />
-				<Alert.Description>
-					Leave that ticked if you are changing this because someone may know your password. It ends
-					every other session signed in as you — a browser left open at home, a phone, a shared
-					machine. You stay signed in here.
-				</Alert.Description>
-			</Alert.Root>
+			<Notice tone="info" icon={ShieldCheck}>
+				Leave that ticked if you are changing this because someone may know your password. It ends
+				every other session signed in as you — a browser left open at home, a phone, a shared
+				machine. You stay signed in here.
+			</Notice>
 
 			<Button type="submit" class="mt-2 self-start">
 				{#if $delayed}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
 	import ContentPage from '$lib/dashboard/content-page.svelte';
 	import {
 		column,
@@ -9,7 +10,6 @@
 	} from '$lib/dashboard/columns';
 	import { renderComponent } from '$lib/components/ui/data-table/index.js';
 	import PaypalIdCell from '$lib/dashboard/paypal-id-cell.svelte';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { yesNo } from '$lib/dashboard/options';
 	import { CircleAlert } from '@lucide/svelte';
 	import RowLink from '$lib/dashboard/row-link.svelte';
@@ -101,15 +101,15 @@
 </script>
 
 <div class="flex flex-col gap-4">
-	<Alert.Root>
-		<CircleAlert class="size-4" />
-		<Alert.Title>Gifts given here are not recorded in this system</Alert.Title>
-		<Alert.Description>
-			The platform collects the money and sends the receipt, so these gifts do not appear in the
-			reconciliation queue and are not counted in "funds raised" on the site. Reconcile them from
-			PayPal's and Zeffy's own reports.
-		</Alert.Description>
-	</Alert.Root>
+	<Notice
+		tone="warning"
+		title="Gifts given here are not recorded in this system"
+		icon={CircleAlert}
+	>
+		The platform collects the money and sends the receipt, so these gifts do not appear in the
+		reconciliation queue and are not counted in "funds raised" on the site. Reconcile them from
+		PayPal's and Zeffy's own reports.
+	</Notice>
 
 	<ContentPage
 		title="Donation links"

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import DataTable from '$lib/components/Table/data-table.svelte';
 	import CrudDialog, { type CrudField } from '$lib/components/Table/crud-dialog.svelte';
 
@@ -28,18 +29,12 @@
 	} = $props();
 </script>
 
-<svelte:head>
-	<title>{title} | Dashboard</title>
-</svelte:head>
-
 <div class="flex flex-col gap-4 p-2">
-	<div class="flex flex-wrap items-start justify-between gap-4">
-		<div>
-			<h1 class="font-heading text-2xl font-bold">{title}</h1>
-			<p class="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>
-		</div>
-		<CrudDialog title={addTitle} data={addForm} action="?/add" {fields} />
-	</div>
+	<PageHeader {title} {description}>
+		{#snippet actions()}
+			<CrudDialog title={addTitle} data={addForm} action="?/add" {fields} />
+		{/snippet}
+	</PageHeader>
 
 	{#key rows}
 		<DataTable

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import DataTable from '$lib/components/Table/data-table.svelte';
 	import BadgeCell from '$lib/dashboard/badge-cell.svelte';
 	import { column, indexColumn } from '$lib/dashboard/columns';
@@ -60,16 +61,11 @@
 	];
 </script>
 
-<svelte:head><title>Donors · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Donors</h1>
-		<p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-			Lifetime totals count confirmed gifts only, and are recomputed when a gift is reconciled, they
-			cannot be edited by hand, so they always agree with the ledger.
-		</p>
-	</div>
+	<PageHeader
+		title="Donors"
+		description="Lifetime totals count confirmed gifts only, and are recomputed when a gift is reconciled, they cannot be edited by hand, so they always agree with the ledger."
+	/>
 
 	{#key data.rows}
 		<DataTable

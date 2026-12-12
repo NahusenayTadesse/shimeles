@@ -1,6 +1,6 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import StatusBadge from '$lib/dashboard/status-badge.svelte';
 	import { formatMoney, sumByCurrency } from '$lib/money';
@@ -39,13 +39,10 @@
 	</div>
 
 	{#if data.isScoped}
-		<Alert.Root>
-			<Eye class="size-4" />
-			<Alert.Description>
-				You are seeing this person's history for the programmes you are assigned to. They may have
-				cases with other programmes that are not shown here.
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="info" icon={Eye}>
+			You are seeing this person's history for the programmes you are assigned to. They may have
+			cases with other programmes that are not shown here.
+		</Notice>
 	{/if}
 
 	<div class="grid gap-4 lg:grid-cols-[2fr_1fr]">

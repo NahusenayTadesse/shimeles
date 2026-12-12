@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '$lib/components/ui/card/index.js';
@@ -78,16 +79,11 @@
 	};
 </script>
 
-<svelte:head><title>Messages · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Messages</h1>
-		<p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-			General enquiries from the contact form, and anything staff log from a call or a visit.
-			Requests for assistance are on the applications board instead.
-		</p>
-	</div>
+	<PageHeader
+		title="Messages"
+		description="General enquiries from the contact form, and anything staff log from a call or a visit. Requests for assistance are on the applications board instead."
+	/>
 
 	<FilterBar bind:search placeholder="Name, reference, email or message…" active={activeFilters}>
 		{#snippet children({ applyFilter })}

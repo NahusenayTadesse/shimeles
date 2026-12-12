@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ConfirmAction from '$lib/components/ConfirmAction.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '$lib/components/ui/card/index.js';
@@ -226,12 +227,19 @@
 					<Button variant="ghost" size="icon" class="size-8" onclick={() => (editing = block.id)}>
 						<SquarePen class="size-4" />
 					</Button>
-					<form method="post" action="?/deleteBlock" use:enhance>
-						<input type="hidden" name="blockId" value={block.id} />
-						<Button type="submit" variant="ghost" size="icon" class="size-8 text-destructive">
-							<Trash class="size-4" />
-						</Button>
-					</form>
+					<ConfirmAction
+						action="?/deleteBlock"
+						fields={{ blockId: block.id }}
+						label="Remove this block"
+						title="Remove this block?"
+						description="It disappears from the public page at once. The other blocks stay where they are."
+						confirmLabel="Remove"
+						icon={Trash}
+						iconOnly
+						variant="ghost"
+						size="icon"
+						triggerClass="size-8 text-destructive"
+					/>
 				</div>
 			</Card.Root>
 		{:else}

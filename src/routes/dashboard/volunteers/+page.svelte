@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -212,17 +213,11 @@
 	};
 </script>
 
-<svelte:head><title>Volunteers · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Volunteers</h1>
-		<p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-			Everything about a volunteer is editable in the row: the status, the safeguarding checklist,
-			their licences, their references and who is reviewing them. Approval stays blocked, on the
-			server and not just in this interface, until the checklist is complete.
-		</p>
-	</div>
+	<PageHeader
+		title="Volunteers"
+		description="Everything about a volunteer is editable in the row: the status, the safeguarding checklist, their licences, their references and who is reviewing them. Approval stays blocked, on the server and not just in this interface, until the checklist is complete."
+	/>
 
 	<FilterBar bind:search placeholder="Name, reference, email or phone…" active={activeFilters}>
 		{#snippet children({ applyFilter })}

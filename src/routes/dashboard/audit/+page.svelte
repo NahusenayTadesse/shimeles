@@ -1,8 +1,9 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import { goto } from '$app/navigation';
 	import { page as pageState } from '$app/state';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import DataTable from '$lib/components/Table/data-table.svelte';
 	import FilterBar from '$lib/dashboard/filter-bar.svelte';
 	import BadgeCell from '$lib/dashboard/badge-cell.svelte';
@@ -120,24 +121,14 @@
 	];
 </script>
 
-<svelte:head><title>Audit log · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Audit log</h1>
-		<p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-			Who looked at what, and who changed what.
-		</p>
-	</div>
+	<PageHeader title="Audit log" description="Who looked at what, and who changed what." />
 
-	<Alert.Root>
-		<ScrollText class="size-4" />
-		<Alert.Description>
-			Reads are logged as well as writes. This system holds medical and mental-health-adjacent
-			information, and "who opened this case file" is a question that has to be answerable. Nothing
-			on this screen can be edited or deleted.
-		</Alert.Description>
-	</Alert.Root>
+	<Notice tone="info" icon={ScrollText}>
+		Reads are logged as well as writes. This system holds medical and mental-health-adjacent
+		information, and "who opened this case file" is a question that has to be answerable. Nothing on
+		this screen can be edited or deleted.
+	</Notice>
 
 	<FilterBar bind:search placeholder="Staff name or record id…" active={activeFilters} resetsPage>
 		{#snippet children({ applyFilter })}

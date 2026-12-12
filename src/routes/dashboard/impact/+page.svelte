@@ -1,8 +1,8 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '$lib/components/ui/card/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import MoneyTotals from '$lib/dashboard/money-totals.svelte';
@@ -58,14 +58,10 @@
 	</div>
 
 	{#if data.overrideLabels.length}
-		<Alert.Root>
-			<Info class="size-4" />
-			<Alert.Title>Some figures are being overridden</Alert.Title>
-			<Alert.Description>
-				{data.overrideLabels.join(', ')}. The public site shows the manually entered value instead
-				of the computed one. Clear the setting to go back to the live count.
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="warning" title="Some figures are being overridden" icon={Info}>
+			{data.overrideLabels.join(', ')}. The public site shows the manually entered value instead of
+			the computed one. Clear the setting to go back to the live count.
+		</Notice>
 	{/if}
 
 	<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

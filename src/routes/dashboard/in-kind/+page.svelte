@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import DataTable from '$lib/components/Table/data-table.svelte';
@@ -195,17 +196,11 @@
 	];
 </script>
 
-<svelte:head><title>Gifts in kind · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Gifts in kind</h1>
-		<p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-			Clothes, food, equipment and donated time offered through the website. Every offer here is
-			somebody holding on to something until we call. Decide first, then book the collection. An
-			estimated value is the donor's own guess and is never counted as money raised.
-		</p>
-	</div>
+	<PageHeader
+		title="Gifts in kind"
+		description="Clothes, food, equipment and donated time offered through the website. Every offer here is somebody holding on to something until we call. Decide first, then book the collection. An estimated value is the donor's own guess and is never counted as money raised."
+	/>
 
 	<div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 		<Card.Root class="p-5">

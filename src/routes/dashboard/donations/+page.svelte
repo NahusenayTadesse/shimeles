@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import ActionNote from '$lib/dashboard/action-note.svelte';
@@ -196,8 +197,6 @@
 	];
 </script>
 
-<svelte:head><title>Donations · Dashboard</title></svelte:head>
-
 {#if lastAction}
 	<div class="mx-auto mb-3 w-full">
 		<ActionNote message={lastAction.message} at={lastAction.at} />
@@ -205,13 +204,11 @@
 {/if}
 
 <div class="flex flex-col gap-4">
-	<div>
-		<h1 class="font-heading text-2xl font-bold">Donations & reconciliation</h1>
-		<p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-			A gift pledged on the website is a promise, not money. Match it against your bank statement
-			here to confirm it. Only confirmed gifts count toward the public "funds raised" figure.
-		</p>
-	</div>
+	<PageHeader
+		title="Donations & reconciliation"
+		tabTitle="Donations · Dashboard"
+		description="A gift pledged on the website is a promise, not money. Match it against your bank statement here to confirm it. Only confirmed gifts count toward the public “funds raised” figure."
+	/>
 
 	<div class="grid gap-4 sm:grid-cols-3">
 		<Card.Root class="p-5">

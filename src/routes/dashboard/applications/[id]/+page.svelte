@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
 	import { tick } from 'svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
@@ -10,7 +11,6 @@
 	import InputComp from '$lib/formComponents/InputComp.svelte';
 	import { renderRichText } from '$lib/richtext';
 	import { Separator } from '$lib/components/ui/separator/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import StatusBadge from '$lib/dashboard/status-badge.svelte';
 	import SelectComp from '$lib/formComponents/SelectComp.svelte';
 	import { assetUrl } from '$lib/assets';
@@ -258,14 +258,10 @@
 		<!-- Mental Wellness and anything like it. Stated on the case file so a
 		     caseworker does not chase an applicant for details they were
 		     explicitly told they need not give. -->
-		<Alert.Root>
-			<ShieldCheck class="size-4" />
-			<Alert.Title>Low-barrier request</Alert.Title>
-			<Alert.Description>
-				This person was told they did not need to prove anything or share contact details. Missing
-				fields here are the design working, not an incomplete application.
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="info" title="Low-barrier request" icon={ShieldCheck}>
+			This person was told they did not need to prove anything or share contact details. Missing
+			fields here are the design working, not an incomplete application.
+		</Notice>
 	{/if}
 
 	<div class="grid gap-4 lg:grid-cols-[2fr_1fr]">
@@ -286,14 +282,15 @@
 					</div>
 
 					{#if !subject.safeToContact}
-						<Alert.Root variant="destructive" class="mb-4">
-							<TriangleAlert class="size-4" />
-							<Alert.Title>Take care contacting them</Alert.Title>
-							<Alert.Description>
-								{subject.contactNotes ??
-									'They asked us to be careful how we get in touch. Read the case before calling.'}
-							</Alert.Description>
-						</Alert.Root>
+						<Notice
+							tone="warning"
+							title="Take care contacting them"
+							icon={TriangleAlert}
+							class="mb-4"
+						>
+							{subject.contactNotes ??
+								'They asked us to be careful how we get in touch. Read the case before calling.'}
+						</Notice>
 					{/if}
 
 					<dl class="grid gap-4 sm:grid-cols-2">

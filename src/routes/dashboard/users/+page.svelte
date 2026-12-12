@@ -1,8 +1,9 @@
 <script lang="ts">
+	import Notice from '$lib/components/Notice.svelte';
+	import PageHeader from '$lib/components/PageHeader.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
@@ -93,29 +94,22 @@
 	]);
 </script>
 
-<svelte:head><title>Users · Dashboard</title></svelte:head>
-
 <div class="flex flex-col gap-4">
-	<div class="flex flex-wrap items-start justify-between gap-4">
-		<div>
-			<h1 class="font-heading text-2xl font-bold">Users</h1>
-			<p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-				Who has an account and what they can reach. A programme assignment is what actually decides
-				which case files somebody can open.
-			</p>
-		</div>
-		<Button onclick={() => (adding = true)}>
-			<Plus class="size-4" /> Add user
-		</Button>
-	</div>
+	<PageHeader
+		title="Users"
+		description="Who has an account and what they can reach. A programme assignment is what actually decides which case files somebody can open."
+	>
+		{#snippet actions()}
+			<Button onclick={() => (adding = true)}>
+				<Plus class="size-4" /> Add user
+			</Button>
+		{/snippet}
+	</PageHeader>
 
-	<Alert.Root>
-		<Info class="size-4" />
-		<Alert.Description>
-			Roles and what each role can do are set in code, not here. That is an access-control decision
-			rather than a content one. This screen decides who holds which role.
-		</Alert.Description>
-	</Alert.Root>
+	<Notice tone="info" icon={Info}>
+		Roles and what each role can do are set in code, not here. That is an access-control decision
+		rather than a content one. This screen decides who holds which role.
+	</Notice>
 
 	{#key data.rows}
 		<DataTable {columns} data={data.rows} fileName="Users" />

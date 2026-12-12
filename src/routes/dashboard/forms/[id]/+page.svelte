@@ -1,9 +1,10 @@
 <script lang="ts">
+	import ConfirmAction from '$lib/components/ConfirmAction.svelte';
+	import Notice from '$lib/components/Notice.svelte';
 	import { enhance } from '$app/forms';
 	import { toast } from 'svelte-sonner';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import * as Dialog from '$lib/components/ui/dialog/index.js';
-	import * as Alert from '$lib/components/ui/alert/index.js';
 	import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Label } from '$lib/components/ui/label/index.js';
@@ -104,15 +105,11 @@
 	</div>
 
 	{#if data.definition.isLowBarrier}
-		<Alert.Root>
-			<ShieldCheck class="size-4" />
-			<Alert.Title>This is a low-barrier form</Alert.Title>
-			<Alert.Description>
-				Contact fields and file uploads on this form are never required, whatever you set below.
-				That is enforced when the form is validated, not just displayed, so the promise this form
-				makes to the people using it cannot be broken by accident.
-			</Alert.Description>
-		</Alert.Root>
+		<Notice tone="info" title="This is a low-barrier form" icon={ShieldCheck}>
+			Contact fields and file uploads on this form are never required, whatever you set below. That
+			is enforced when the form is validated, not just displayed, so the promise this form makes to
+			the people using it cannot be broken by accident.
+		</Notice>
 	{/if}
 
 	<div class="grid gap-4 lg:grid-cols-2">
@@ -189,18 +186,19 @@
 							>
 								<SquarePen class="size-3.5" />
 							</Button>
-							<form method="post" action="?/deleteField" use:enhance>
-								<input type="hidden" name="fieldId" value={field.id} />
-								<Button
-									type="submit"
-									variant="ghost"
-									size="icon"
-									class="size-8 text-destructive"
-									title="Remove this question. Answers already given are kept."
-								>
-									<Trash class="size-3.5" />
-								</Button>
-							</form>
+							<ConfirmAction
+								action="?/deleteField"
+								fields={{ fieldId: field.id }}
+								label="Remove this question"
+								title="Remove this question?"
+								description="The public form stops asking it straight away. Answers already given are kept."
+								confirmLabel="Remove"
+								icon={Trash}
+								iconOnly
+								variant="ghost"
+								size="icon"
+								triggerClass="size-8 text-destructive"
+							/>
 						</div>
 					</div>
 				{:else}
