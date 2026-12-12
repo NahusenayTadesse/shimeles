@@ -2,7 +2,7 @@ import { superValidate, message } from 'sveltekit-superforms';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { and, asc, eq, isNull, type SQL } from 'drizzle-orm';
 import { z } from 'zod/v4';
-import type { RequestEvent } from '@sveltejs/kit';
+import { fail, type RequestEvent } from '@sveltejs/kit';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { db } from '$lib/server/db';
 import { savePublicImage } from '$lib/server/upload';
@@ -241,7 +241,8 @@ export function contentCrud({
 
 		audit({ event, action: 'viewed_list', entityType: entity });
 
-		return { addForm, editForm, deleteForm, rows };
+		// `content-page` offers drag handles only where there is an order to save.
+		return { addForm, editForm, deleteForm, rows, reorderable: Boolean(table.sortOrder) };
 	};
 
 	const actions = {
@@ -434,6 +435,67 @@ export function contentCrud({
 					{ status: 500 }
 				);
 			}
+		},
+
+		/**
+		 * Saves an order put in by hand: `ids` is every row on the list, comma-separated, in the
+		 * order wanted, and each gets `sort_order` 10, 20, 30… — gaps, so somebody typing an
+		 * order into the dialog afterwards can still slot a row between two others.
+		 *
+		 * The posted ids must be exactly the rows this user's list holds, under the same filter
+		 * and pillar scope. Anything else is refused rather than half-applied: a list that has
+		 * changed since it was loaded (somebody added a row) would otherwise be saved with a gap,
+		 * and an id from outside the scope would be a way to reorder rows this user cannot see.
+		 */
+		reorder: async (event: RequestEvent) => {
+			const access = await requirePermission(event, permission);
+			if (!table.sortOrder) {
+				return fail(400, { error: `${label} rows have no order to change` });
+			}
+
+			const raw = String((await event.request.formData()).get('ids') ?? '');
+			const ids = raw.split(',').map((part) => Number(part.trim()));
+			if (!raw || ids.some((id) => !Number.isInteger(id) || id <= 0)) {
+				return fail(400, { error: 'Invalid request' });
+			}
+
+			const rows = (await liveRows(event, access)) as Record<string, any>[];
+			const current = new Map(rows.map((row) => [Number(row.id), Number(row.sortOrder)]));
+			if (
+				ids.length !== current.size ||
+				new Set(ids).size !== ids.length ||
+				ids.some((id) => !current.has(id))
+			) {
+				return fail(409, {
+					error: 'The list changed while you were moving it. Reload the page and try again.'
+				});
+			}
+
+			const stamp = {
+				...('updatedBy' in table ? { updatedBy: access.userId } : {}),
+				...('updatedAt' in table ? { updatedAt: new Date() } : {})
+			};
+			const changed = ids
+				.map((id, i) => ({ id, sortOrder: (i + 1) * 10 }))
+				.filter(({ id, sortOrder }) => current.get(id) !== sortOrder);
+
+			try {
+				db.transaction((tx) => {
+					for (const { id, sortOrder } of changed) {
+						tx.update(table)
+							.set({ sortOrder, ...stamp })
+							.where(eq(table.id, id))
+							.run();
+					}
+				});
+			} catch (err) {
+				console.error(`Failed to reorder ${label}:`, err);
+				return fail(500, { error: 'Could not save the new order' });
+			}
+
+			dropCaches();
+			audit({ event, action: 'reordered', entityType: entity, metadata: { ids } });
+			return { message: 'New order saved' };
 		}
 	};
 

@@ -41,13 +41,16 @@
 		series,
 		kind,
 		height = 240,
-		showLegend
+		showLegend,
+		onpick = undefined
 	}: {
 		series: ChartSeries;
 		kind: ChartKind;
 		height?: number;
 		/** Defaults to on for the shapes whose slices need naming. */
 		showLegend?: boolean;
+		/** A bar or slice was clicked: its point's index. Makes the marks a control. */
+		onpick?: (index: number) => void;
 	} = $props();
 
 	Chart.register(
@@ -138,6 +141,13 @@
 				responsive: true,
 				maintainAspectRatio: false,
 				animation: { duration: 250 },
+				onClick: (_: unknown, hits: { index: number }[]) => {
+					if (onpick && hits.length) onpick(hits[0].index);
+				},
+				onHover: (event: { native?: Event | null }, hits: unknown[]) => {
+					const target = event?.native?.target as HTMLElement | undefined;
+					if (target) target.style.cursor = onpick && hits.length ? 'pointer' : '';
+				},
 				plugins: {
 					legend: {
 						display: legendVisible,

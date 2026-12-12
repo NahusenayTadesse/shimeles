@@ -16,6 +16,8 @@
 	import TableExport from './table-export.svelte';
 	import FacetFilter from './facet-filter.svelte';
 	import DataTableSort from './data-table-sort.svelte';
+	import RowGrip from './row-grip.svelte';
+	import TableCharts from './table-charts.svelte';
 	import { selectColumn } from '$lib/dashboard/columns';
 	import { columnMemoryKey, readColumnVisibility, saveColumnVisibility } from './column-memory';
 
@@ -44,16 +46,30 @@
 		rowHref = undefined,
 		rowClass = undefined,
 		summary = [],
-		rememberColumns = true
+		rememberColumns = true,
+		reorder = undefined,
+		charts = true
 	}: DataTableProps<TData, TValue> = $props();
-	import { createSvelteTable, FlexRender } from '$lib/components/ui/data-table/index.js';
+	import {
+		createSvelteTable,
+		FlexRender,
+		renderComponent
+	} from '$lib/components/ui/data-table/index.js';
 	import * as Table from '$lib/components/ui/table/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
-	import { ChevronDownIcon, Inbox, ListOrdered, Lock, SearchX, X } from '@lucide/svelte';
+	import {
+		ChartColumnBig,
+		ChevronDownIcon,
+		Inbox,
+		ListOrdered,
+		Lock,
+		SearchX,
+		X
+	} from '@lucide/svelte';
 	import { phone } from '$lib/global.svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import type { Snippet } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 
 	let pagination = $state<PaginationState>({ pageIndex: 0, pageSize: data.length || 10 });
 	let columnFilters = $state<ColumnFiltersState>([]);
@@ -142,10 +158,48 @@
 		 * between tables.
 		 */
 		rememberColumns?: boolean | string;
+		/**
+		 * The rows can be put in order by hand: a handle leads each row, dragged (mouse, pen or
+		 * finger) or moved a place at a time with the arrow keys. The rows move as it is dragged,
+		 * and on letting go this is called with every row's id (`getRowId`, which it needs) in the
+		 * new order, to save. The new order stays on screen until the next `data` arrives; return
+		 * `false` (or a promise of it) when the save failed, and the rows go back.
+		 *
+		 * Only the list's own order can be rearranged, so the handles are off while the table is
+		 * sorted, searched or filtered. Client-side tables only.
+		 */
+		reorder?: (ids: string[]) => unknown;
+		/**
+		 * Offer a chart of the filter tallies above the table. On by default; it only appears
+		 * where the table has something to filter by.
+		 */
+		charts?: boolean;
 	};
 
 	let sorting = $state<SortingState>([]);
 	let globalFilter = $state<GlobalFilterColumn>();
+
+	/* ==========================================================================
+	   Reordering by hand (`reorder`)
+
+	   A drag rearranges the rows on screen as it goes: `moved` is the order
+	   shown, kept against the `data` it was made from, so the next rows the page
+	   hands in (the saved order) replace it.
+	   ========================================================================== */
+
+	/** The id of the handle column `reorder` adds. */
+	const REORDER_ID = 'reorder';
+	const canReorder = $derived(Boolean(reorder && getRowId) && !serverSide);
+	// Raw: `from` is compared by identity with `data`, which a deep proxy would never equal.
+	let moved = $state.raw<{ from: readonly TData[]; ids: string[] } | null>(null);
+	let draggingId = $state<string | null>(null);
+	const idOf = (row: TData, index: number) => getRowId?.(row, index) ?? String(index);
+	const ordered = $derived.by<TData[]>(() => {
+		if (!moved || moved.from !== data) return data;
+		const byId = new Map(data.map((row, i) => [idOf(row, i), row]));
+		const out = moved.ids.map((id) => byId.get(id)).filter((row) => row !== undefined);
+		return out.length === data.length ? out : data;
+	});
 
 	/**
 	 * Columns start hidden when they declare `meta.hidden`.
@@ -276,13 +330,14 @@
 	 * `selectable` is the whole of what a page has to say. It goes first,
 	 * before the running index.
 	 */
-	const allColumns = $derived(
-		selectable ? [selectColumn as ColumnDef<TData, TValue>, ...columns] : columns
-	);
+	const allColumns = $derived.by<ColumnDef<TData, TValue>[]>(() => {
+		const out = selectable ? [selectColumn as ColumnDef<TData, TValue>, ...columns] : columns;
+		return canReorder ? [gripColumn() as ColumnDef<TData, TValue>, ...out] : out;
+	});
 
 	const table = createSvelteTable({
 		get data() {
-			return data;
+			return ordered;
 		},
 		get columns() {
 			return allColumns;
@@ -522,16 +577,18 @@
 
 	const cardCells = (row: any) => {
 		const cells = row.getVisibleCells();
+		const grip = cells.find((cell: any) => cell.column.id === REORDER_ID);
 		const select = cells.find((cell: any) => cell.column.id === 'select');
 		const index = cells.find((cell: any) => cell.column.id === 'index');
 		const actions = cells.filter((cell: any) => ACTION_COLUMNS.has(cell.column.id));
 		const rest = cells.filter(
 			(cell: any) =>
+				cell.column.id !== REORDER_ID &&
 				cell.column.id !== 'select' &&
 				cell.column.id !== 'index' &&
 				!ACTION_COLUMNS.has(cell.column.id)
 		);
-		return { select, index, actions, heading: rest[0], fields: rest.slice(1) };
+		return { grip, select, index, actions, heading: rest[0], fields: rest.slice(1) };
 	};
 
 	/** Column ids are camelCase keys; the dropdown wants them readable. */
@@ -729,6 +786,194 @@
 	const clearSelection = () => table.resetRowSelection();
 
 	/* ==========================================================================
+	   Reordering: the handle column, the drag and the arrow keys
+	   ========================================================================== */
+
+	/** The rows on screen are the list's own order, all of it: what a drag may rearrange. */
+	const reorderLive = $derived(
+		canReorder &&
+			sorting.length === 0 &&
+			!globalFilter &&
+			columnFilters.length === 0 &&
+			table.getFilteredRowModel().rows.length === data.length
+	);
+
+	function gripColumn(): ColumnDef<TData, unknown> {
+		return {
+			id: REORDER_ID,
+			header: () => '',
+			cell: ({ row }) =>
+				renderComponent(RowGrip, {
+					label: reorderLive
+						? 'Drag to reorder, or use the arrow keys'
+						: 'Clear the sort, search and filters to reorder',
+					disabled: !reorderLive,
+					dragging: draggingId === row.id,
+					onpointerdown: (event: PointerEvent) => startDrag(event, row.id),
+					onkeydown: (event: KeyboardEvent) => stepRow(event, row.id)
+				}),
+			enableSorting: false,
+			enableHiding: false,
+			enableGlobalFilter: false,
+			enableColumnFilter: false,
+			enableResizing: false,
+			meta: { class: 'w-px pr-0' }
+		};
+	}
+
+	const shownIds = () => ordered.map(idOf);
+
+	/** `id` moved to where `target` is: before it going up, after it going down. */
+	function moveTo(ids: string[], id: string, target: string): string[] {
+		const at = ids.indexOf(target);
+		if (at < 0 || target === id) return ids;
+		const next = ids.filter((other) => other !== id);
+		next.splice(at, 0, id);
+		return next;
+	}
+
+	async function commit(ids: string[], before: string[]) {
+		if (ids.join() === before.join()) {
+			moved = null;
+			return;
+		}
+		const saved = await reorder?.(ids);
+		// Still this drag's order: a later drag has its own say.
+		if (saved === false && moved?.ids === ids) moved = null;
+	}
+
+	/** What scrolls when a drag nears an edge: the table's own frame if it scrolls, or the page. */
+	function scrollerOf(handle: HTMLElement): HTMLElement | null {
+		let el = handle.parentElement;
+		while (el) {
+			const { overflowY } = getComputedStyle(el);
+			if ((overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight)
+				return el;
+			el = el.parentElement;
+		}
+		return null;
+	}
+
+	function startDrag(event: PointerEvent, id: string) {
+		if (!reorderLive || event.button !== 0) return;
+		event.preventDefault();
+		const handle = event.currentTarget as HTMLElement;
+		const frame = scrollerOf(handle);
+		const before = shownIds();
+		const from = data;
+		let ids = before;
+		draggingId = id;
+		refocus = null;
+
+		let lastY = event.clientY;
+		let scrolling = 0;
+		const overRow = (y: number) => {
+			const rect = handle.getBoundingClientRect();
+			const under = document.elementFromPoint(rect.left + rect.width / 2, y);
+			return under?.closest<HTMLElement>('[data-row-id]')?.dataset.rowId;
+		};
+		const follow = () => {
+			const target = overRow(lastY);
+			if (target && target !== id) {
+				ids = moveTo(ids, id, target);
+				moved = { from, ids };
+			}
+		};
+		// Near the top or bottom edge it scrolls, so a long list can be crossed.
+		const edgeScroll = () => {
+			const box = frame?.getBoundingClientRect() ?? { top: 0, bottom: window.innerHeight };
+			const step = lastY < box.top + 40 ? -12 : lastY > box.bottom - 40 ? 12 : 0;
+			if (step) {
+				if (frame) frame.scrollTop += step;
+				else window.scrollBy(0, step);
+				follow();
+			}
+			scrolling = requestAnimationFrame(edgeScroll);
+		};
+		scrolling = requestAnimationFrame(edgeScroll);
+
+		const move = (e: PointerEvent) => {
+			lastY = e.clientY;
+			follow();
+		};
+		const stop = (cancelled: boolean) => {
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			window.removeEventListener('pointercancel', cancel);
+			cancelAnimationFrame(scrolling);
+			draggingId = null;
+			if (cancelled) moved = null;
+			else void commit(ids, before);
+		};
+		const up = () => stop(false);
+		const cancel = () => stop(true);
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+		window.addEventListener('pointercancel', cancel);
+	}
+
+	/** ↑ and ↓ on a handle move its row a place, and save at once; focus stays on the handle. */
+	function stepRow(event: KeyboardEvent, id: string) {
+		if (!reorderLive || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+		event.preventDefault();
+		const before = shownIds();
+		const at = before.indexOf(id);
+		const to = at + (event.key === 'ArrowUp' ? -1 : 1);
+		if (at < 0 || to < 0 || to >= before.length) return;
+		const ids = moveTo(before, id, before[to]);
+		moved = { from: data, ids };
+		void commit(ids, before);
+		refocus = { id, body: (event.currentTarget as HTMLElement).closest('tbody, [data-cards]') };
+	}
+
+	/*
+	 * The handle keeps the focus, so ↑ ↑ ↑ walks a row up the list. Its button is drawn afresh
+	 * when the row moves and again when the saved rows arrive, so it is found again after each.
+	 */
+	let refocus: { id: string; body: Element | null } | null = null;
+	$effect(() => {
+		void ordered;
+		const target = refocus;
+		if (!target) return;
+		void tick().then(() => {
+			// Only focus the redraw took away; once the reader has moved on, leave theirs alone.
+			const active = document.activeElement;
+			if (active && active !== document.body && !target.body?.contains(active)) {
+				refocus = null;
+				return;
+			}
+			target.body
+				?.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(target.id)}"] button[aria-label]`)
+				?.focus();
+		});
+	});
+
+	/* ==========================================================================
+	   The chart pane: the filter tallies, drawn
+	   ========================================================================== */
+
+	const canChart = $derived(charts && facets.length > 0);
+	let chartsOpen = $state(false);
+	const chartFacets = $derived(
+		facets.map((facet) => ({
+			id: facet.column.id,
+			label: facet.label,
+			values: facet.values,
+			selected: (facet.column.getFilterValue() as string[]) ?? []
+		}))
+	);
+
+	function toggleFacetValue(id: string, value: string) {
+		const column = table.getColumn(id);
+		if (!column) return;
+		const selected = (column.getFilterValue() as string[]) ?? [];
+		const next = selected.includes(value)
+			? selected.filter((entry) => entry !== value)
+			: [...selected, value];
+		column.setFilterValue(next.length ? next : undefined);
+	}
+
+	/* ==========================================================================
 	   Rows that open
 	   ========================================================================== */
 
@@ -761,6 +1006,9 @@
 		const align = m.align === 'right' ? 'text-right' : m.align === 'center' ? 'text-center' : '';
 		return `${align} ${m.class ?? ''}`.trim();
 	}
+
+	/** The column kept in view on a sideways scroll: the second, or the third behind a handle. */
+	const stickyIndex = $derived(canReorder ? 2 : 1);
 
 	const hasFooter = $derived(allColumns.some((column) => column.footer !== undefined));
 	const visibleColumnCount = $derived(table.getVisibleLeafColumns().length);
@@ -893,8 +1141,23 @@
 							<ListOrdered />
 							{resultCount} Results
 						</Button>
+						{#if canChart}
+							<Button
+								variant={chartsOpen ? 'default' : 'outline'}
+								class="shrink-0"
+								aria-expanded={chartsOpen}
+								onclick={() => (chartsOpen = !chartsOpen)}
+							>
+								<ChartColumnBig />
+								Chart
+							</Button>
+						{/if}
 					</div>
 				</ScrollArea>
+
+				{#if canChart && chartsOpen}
+					<TableCharts facets={chartFacets} onToggle={toggleFacetValue} {subject} />
+				{/if}
 
 				{#if facets.length}
 					<!--
@@ -961,7 +1224,7 @@
 				{/if}
 
 				{#if phone.current}
-					<div class="flex flex-col gap-2">
+					<div class="flex flex-col gap-2" data-cards>
 						{#each table.getRowModel().rows as row (row.id)}
 							{@const parts = cardCells(row)}
 							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions
@@ -971,11 +1234,18 @@
 									row.original
 								)
 									? 'cursor-pointer'
-									: ''} {rowClass?.(row.original) ?? ''}"
+									: ''} {draggingId === row.id ? 'shadow-md' : ''} {rowClass?.(row.original) ?? ''}"
 								data-state={row.getIsSelected() && 'selected'}
+								data-row-id={canReorder ? row.id : undefined}
 								onclick={(event) => openRow(event, row.original)}
 							>
 								<div class="flex items-start gap-2">
+									{#if parts.grip}
+										<FlexRender
+											content={parts.grip.column.columnDef.cell}
+											context={parts.grip.getContext()}
+										/>
+									{/if}
 									{#if parts.select}
 										<FlexRender
 											content={parts.select.column.columnDef.cell}
@@ -1059,7 +1329,7 @@
 												style={columnSizing[header.column.id]
 													? `width:${columnSizing[header.column.id]}px`
 													: undefined}
-												class="relative {index === 1
+												class="relative {index === stickyIndex
 													? 'sticky left-0 z-10 bg-background'
 													: ''} p-0 px-2 text-start"
 											>
@@ -1109,14 +1379,15 @@
 								{#each table.getRowModel().rows as row (row.id)}
 									<Table.Row
 										data-state={row.getIsSelected() && 'selected'}
-										class="{rowHref?.(row.original) ? 'cursor-pointer' : ''} {rowClass?.(
-											row.original
-										) ?? ''}"
+										data-row-id={canReorder ? row.id : undefined}
+										class="{rowHref?.(row.original) ? 'cursor-pointer' : ''} {draggingId === row.id
+											? 'bg-muted/70 shadow-sm'
+											: ''} {rowClass?.(row.original) ?? ''}"
 										onclick={(event: MouseEvent) => openRow(event, row.original)}
 									>
 										{#each row.getVisibleCells() as cell, index (cell.id)}
 											<Table.Cell
-												class="word-break capitalize {index === 1
+												class="word-break capitalize {index === stickyIndex
 													? 'sticky left-0 z-10 bg-background'
 													: ''} {classOf(cell.column.columnDef.meta)}"
 											>

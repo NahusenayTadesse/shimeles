@@ -79,6 +79,8 @@ export type AuditAction =
 	| 'updated'
 	| 'deleted'
 	| 'restored'
+	/** A list put in a new order by hand; the ids in their new order are in the metadata. */
+	| 'reordered'
 	| 'updated_status'
 	/**
 	 * A letter went out to a beneficiary or a volunteer. Logged separately from
