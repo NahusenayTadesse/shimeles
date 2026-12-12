@@ -1,12 +1,24 @@
 <script lang="ts">
-	import { buttonVariants } from '$lib/components/ui/button/index.js';
+	import { Button, buttonVariants } from '$lib/components/ui/button/index.js';
 	import { Calendar } from '$lib/components/ui/calendar';
 	import * as Popover from '$lib/components/ui/popover/index.js';
 	import { cn } from '$lib/utils.js';
-	import { CalendarDate, getLocalTimeZone, today, parseDate } from '@internationalized/date';
+	import { getLocalTimeZone, today } from '@internationalized/date';
 	import { CalendarIcon } from '@lucide/svelte';
 	import { formatDate } from '$lib/dates';
+	import { formatDateIn, isoDate, otherCalendar, parseIsoDate } from '$lib/calendars';
+	import { calendarPreference } from '$lib/calendarPreference.svelte';
+	import CalendarSwitch from './CalendarSwitch.svelte';
+	import DateFields from './DateFields.svelte';
 
+	/**
+	 * One date, picked on the Gregorian or the Ethiopian calendar — switchable in the picker, and
+	 * typed or clicked — with the same day on the other calendar shown under it.
+	 *
+	 * **`data` is always a Gregorian `YYYY-MM-DD`**, whichever calendar is on screen: that is what
+	 * the form posts and what the database keeps. The calendar changes what is shown here and
+	 * nothing else; every list and page still writes dates the one way `$lib/dates` does.
+	 */
 	let {
 		data = $bindable(),
 		oldDays = false,
@@ -14,100 +26,88 @@
 		futureDays = false
 	}: {
 		data: string | null | undefined;
+		/** Allow days before today. Off: the earliest day offered is today. */
 		oldDays?: boolean;
+		/** A year dropdown and typed fields, for dates years away. */
 		year?: boolean;
+		/** Refuse days after today (a birth date, a payment already made). */
 		futureDays?: boolean;
 	} = $props();
 
-	const todayDate = $derived(oldDays ? undefined : today(getLocalTimeZone()));
+	// The calendar this browser chose last time; after the first render, so the server's matches.
+	$effect(() => calendarPreference.restore());
+	const kind = $derived(calendarPreference.kind);
+	const other = $derived(otherCalendar(kind));
+
+	const todayIso = today(getLocalTimeZone()).toString();
+	const min = $derived(oldDays ? undefined : todayIso);
+	const max = $derived(futureDays ? todayIso : undefined);
 
 	/**
-	 * Empty stays empty.
+	 * Empty stays empty, and `data` is the only copy of the date.
 	 *
-	 * This used to seed `form` with today whenever `data` was blank and then
-	 * write it straight back through an effect — so simply *rendering* an
-	 * optional date field answered it. A beneficiary with no date of birth on
-	 * file got today's date (and date of birth is half the key
-	 * `acceptApplication` matches returning families on), an unpublished blog
-	 * post got today's publish date, and every optional date question on a
-	 * public form auto-answered before anyone touched it.
-	 *
-	 * `undefined` renders as the placeholder, and `data` is only written when a
-	 * date is actually chosen.
+	 * This once seeded today whenever `data` was blank and wrote it straight back — so simply
+	 * *rendering* an optional date field answered it. A beneficiary with no date of birth on file
+	 * got today's (and date of birth is half the key `acceptApplication` matches returning
+	 * families on). `data` is only written when a date is actually chosen.
 	 */
-	let form = $state<CalendarDate | undefined>(data ? parseDate(data) : undefined);
+	const value = $derived(parseIsoDate(data));
 
-	$effect(() => {
-		const next = form ? form.toString() : '';
-		if (next !== data) data = next;
-	});
-
-	/**
-	 * The trigger label, in the app's one date format.
-	 *
-	 * This was the `en-US` outlier: a staff member picked a date here, saw
-	 * `August 22, 2026`, and then saw `22/08/2026` in the table below it.
-	 */
-	const label = (date: CalendarDate | undefined): string =>
-		date ? formatDate(date.toDate(getLocalTimeZone()), '') : '';
+	/** The trigger: in the app's one date format on Gregorian, so it matches the table below. */
+	const shown = $derived(
+		value
+			? kind === 'gregorian'
+				? formatDate(value.toDate(getLocalTimeZone()), '')
+				: formatDateIn(value, kind)
+			: ''
+	);
+	const alongside = $derived(value ? formatDateIn(value, other, 'en-GB', 'short') : '');
 </script>
 
 <Popover.Root>
 	<Popover.Trigger
 		class={cn(
-			buttonVariants({
-				variant: 'outline',
-				class: 'justify-between '
-			}),
-			!form && 'text-muted-foreground'
+			buttonVariants({ variant: 'outline', class: 'h-auto min-h-9 justify-between py-1.5' }),
+			!value && 'text-muted-foreground'
 		)}
 	>
-		<div class="flex items-center gap-2">
+		<span class="flex items-center gap-2">
 			<CalendarIcon />
-			{label(form)}
-		</div>
+			<span class="flex flex-col items-start leading-tight">
+				<span>{shown}</span>
+				{#if alongside}
+					<span class="text-xs font-normal text-muted-foreground">{alongside}</span>
+				{/if}
+			</span>
+		</span>
 	</Popover.Trigger>
 
-	<Popover.Content class="flex flex-wrap gap-2 border-t p-0 px-2 py-4!">
+	<!-- Capped at the room the screen has, so on a short screen the switch is not pushed off. -->
+	<Popover.Content
+		collisionPadding={8}
+		class="flex max-h-(--bits-popover-content-available-height) w-auto max-w-[20rem] flex-col gap-3 overflow-y-auto p-3"
+	>
+		<div class="flex items-center justify-between gap-2">
+			<CalendarSwitch value={kind} onchange={(next) => calendarPreference.set(next)} />
+			{#if data}
+				<Button variant="ghost" size="sm" onclick={() => (data = '')}>Clear</Button>
+			{/if}
+		</div>
+
 		{#if year}
-			<!-- Typing is the fast path for a date decades in the past. The native
-			     control takes `yyyy-mm-dd`, which is exactly what `data` holds, and
-			     it renders in the viewer's own date convention — so nobody has to
-			     work out whether the box wants day or month first. -->
-			<label class="flex w-full flex-col gap-1 px-1 text-xs text-muted-foreground">
-				Type it
-				<input
-					type="date"
-					class="rounded-md border border-input bg-background px-2 py-1 text-sm text-foreground"
-					value={form ? form.toString() : ''}
-					max={futureDays ? today(getLocalTimeZone()).toString() : undefined}
-					min={todayDate ? todayDate.toString() : undefined}
-					oninput={(event) => {
-						const next = event.currentTarget.value;
-						// An in-progress year ("0002-01-01") is not a date anyone meant.
-						form = /^\d{4}-\d{2}-\d{2}$/.test(next) ? parseDate(next) : form;
-					}}
-				/>
-			</label>
+			<!-- Typing is the fast path for a date decades in the past, on either calendar. -->
+			<DateFields bind:value={() => data ?? '', (next) => (data = next)} {kind} {min} {max} />
 		{/if}
+
 		<Calendar
+			calendar={kind}
+			locale="en-GB"
 			type="single"
 			captionLayout={year ? 'dropdown-years' : 'label'}
-			minValue={todayDate}
-			maxValue={futureDays ? today(getLocalTimeZone()) : undefined}
-			bind:value={form}
+			minValue={parseIsoDate(min) ?? undefined}
+			maxValue={parseIsoDate(max) ?? undefined}
+			bind:value={() => value ?? undefined, (next) => next && (data = isoDate(next))}
+			class="rounded-md border"
 		/>
-		<!-- {#each [{ label: 'Today', value: 0 }, { label: 'Tomorrow', value: 1 }, { label: 'In 3 days', value: 3 }, { label: 'In a week', value: 7 }, { label: 'In 2 weeks', value: 14 }] as preset (preset.value)}
-			<Button
-				variant="outline"
-				size="sm"
-				class="flex-1"
-				onclick={() => {
-					form = today(getLocalTimeZone()).add({ days: preset.value });
-				}}
-			>
-				{preset.label}
-			</Button>
-		{/each} -->
 	</Popover.Content>
 </Popover.Root>

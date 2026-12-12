@@ -13,7 +13,10 @@
  * So the default format writes the month in words — `22 Aug 2026` — which
  * cannot be read two ways.
  *
- * The calendar stays Gregorian. The Ethiopian calendar is a much larger
+ * Display stays Gregorian. The one place the Ethiopian calendar appears is the
+ * date picker (`DatePicker2`, `$lib/calendars`), which can be switched to it and
+ * shows the other calendar's reading under the date — but posts Gregorian
+ * either way. Writing Ethiopian dates in the lists and pages is a much larger
  * decision than a formatter, and is not v1.
  *
  * Every function accepts what the app actually holds: a `Date` from a
