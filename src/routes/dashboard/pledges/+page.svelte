@@ -91,6 +91,8 @@
 			{columns}
 			data={data.rows}
 			fileName="Pledges"
+			tabs="status"
+			getRowId={(row: any) => String(row.id)}
 			emptyMessage="Recurring pledges appear here once a donor sets one up."
 		/>
 	{/key}

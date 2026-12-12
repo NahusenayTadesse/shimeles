@@ -48,7 +48,8 @@
 		summary = [],
 		rememberColumns = true,
 		reorder = undefined,
-		charts = true
+		charts = true,
+		tabs = undefined
 	}: DataTableProps<TData, TValue> = $props();
 	import {
 		createSvelteTable,
@@ -174,6 +175,12 @@
 		 * where the table has something to filter by.
 		 */
 		charts?: boolean;
+		/**
+		 * A column offered as a row of tabs above the rows — "All 40 · Active 31 · Paused 6" —
+		 * for the one a reader switches on most. It sets the same filter as that column's menu
+		 * under Filter by, so the two always agree. Shown only where the column is filterable.
+		 */
+		tabs?: string;
 	};
 
 	let sorting = $state<SortingState>([]);
@@ -963,6 +970,19 @@
 		}))
 	);
 
+	/* The tab row: one facet, its values side by side. */
+	const tabFacet = $derived(tabs ? facets.find((facet) => facet.column.id === tabs) : undefined);
+	const tabChosen = $derived.by(() => {
+		const selected = (tabFacet?.column.getFilterValue() as string[] | undefined) ?? [];
+		// Several values ticked in the filter menu is no single tab; none is "All".
+		return selected.length === 0 ? 'all' : selected.length === 1 ? selected[0] : null;
+	});
+	const tabTotal = $derived(tabFacet ? tabFacet.values.reduce((sum, v) => sum + v.count, 0) : 0);
+
+	function chooseTab(value: string | null) {
+		tabFacet?.column.setFilterValue(value === null ? undefined : [value]);
+	}
+
 	function toggleFacetValue(id: string, value: string) {
 		const column = table.getColumn(id);
 		if (!column) return;
@@ -1175,6 +1195,25 @@
 								selected={(facet.column.getFilterValue() as string[]) ?? []}
 								onchange={(next) => facet.column.setFilterValue(next.length ? next : undefined)}
 							/>
+						{/each}
+					</div>
+				{/if}
+
+				{#if tabFacet}
+					<div class="flex flex-wrap gap-1 border-b" role="group" aria-label={tabFacet.label}>
+						{#each [{ value: null, label: 'All', count: tabTotal }, ...tabFacet.values] as tab (tab.value ?? '')}
+							{@const active = tabChosen === (tab.value ?? 'all')}
+							<button
+								type="button"
+								aria-pressed={active}
+								onclick={() => chooseTab(tab.value)}
+								class="-mb-px flex items-center gap-1.5 border-b-2 px-3 py-1.5 text-sm capitalize transition-colors {active
+									? 'border-primary font-medium text-foreground'
+									: 'border-transparent text-muted-foreground hover:text-foreground'}"
+							>
+								{tab.label}
+								<span class="rounded-full bg-muted px-1.5 text-xs tabular-nums">{tab.count}</span>
+							</button>
 						{/each}
 					</div>
 				{/if}
